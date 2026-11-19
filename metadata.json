@@ -1,5 +1,11 @@
 {
-  "name": "Agent Arena",
-  "description": "A virtual workspace to drag and drop AI agents with different personas to collaborate on tasks.",
-  "requestFramePermissions": []
+  "name": "Conclave",
+  "description": "A collaborative virtual meeting space where specialized AI agents listen, debate, and speak naturally like in a live Zoom meeting.",
+  "requestFramePermissions": [
+    "microphone",
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
