@@ -122,7 +122,7 @@ export type CollaborationMode = 'sequential' | 'parallel' | 'round-robin';
 
 export type MeetingViewMode = 'gallery' | 'speaker' | 'presenting';
 
-export type SidePanelTab = 'people' | 'chat' | 'materials' | 'controls' | null;
+export type SidePanelTab = 'people' | 'transcript' | 'chat' | 'materials' | 'controls' | null;
 
 export type ParticipantStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'hand-raised';
 

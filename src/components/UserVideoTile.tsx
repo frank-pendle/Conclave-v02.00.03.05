@@ -176,22 +176,13 @@ export const UserVideoTile: React.FC<UserVideoTileProps> = ({
         </div>
       )}
 
-      {/* Clean Unboxed Lower-Third Nameplate */}
+      {/* Clean Unboxed Lower-Third Nameplate (Name - Host) */}
       <div className="absolute bottom-2.5 left-3 right-3 z-20 flex items-center justify-between pointer-events-none">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs sm:text-[13px] font-medium text-[#F1F3F4] truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-            {userName}
+        <div className="flex items-center gap-1.5 min-w-0" title={`${userName} - Host`}>
+          <span className="text-xs sm:text-[13px] tracking-tight text-[#F1F3F4] truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+            <span className="font-medium">{userName}</span>
+            <span className="text-[#D2D6DC] font-normal">{' - Host'}</span>
           </span>
-          {!compact && (
-            <>
-              <span className="text-white/40 text-xs" aria-hidden="true">
-                ·
-              </span>
-              <span className="text-[11px] sm:text-xs text-[#9AA0A6] truncate">
-                Host
-              </span>
-            </>
-          )}
         </div>
       </div>
     </motion.div>

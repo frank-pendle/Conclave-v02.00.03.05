@@ -19,6 +19,7 @@ import {
   Volume2,
   VolumeX,
   FileCheck2,
+  FileText,
   Headphones,
   Clock,
 } from 'lucide-react';
@@ -63,6 +64,7 @@ export interface ConclaveControlBarProps {
   onToggleSideTab: (tab: Exclude<SidePanelTab, null>) => void;
   filesCount: number;
   unreadChatCount?: number;
+  transcriptTurnCount?: number;
 }
 
 const QUICK_REACTIONS = ['👍', '👏', '💡', '🎯', '🤔', '🔥'];
@@ -132,6 +134,7 @@ export const ConclaveControlBar: React.FC<ConclaveControlBarProps> = ({
   onToggleSideTab,
   filesCount,
   unreadChatCount = 0,
+  transcriptTurnCount = 0,
 }) => {
   const [showReactionTray, setShowReactionTray] = useState(false);
 
@@ -383,6 +386,29 @@ export const ConclaveControlBar: React.FC<ConclaveControlBarProps> = ({
           </button>
         )}
 
+        {/* Live On-Screen & Downloadable Call Transcript */}
+        <button
+          type="button"
+          onClick={() => onToggleSideTab('transcript')}
+          className={`hidden sm:flex h-11 px-3.5 rounded-full text-xs font-medium items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+            activeSideTab === 'transcript'
+              ? 'bg-[#8AB4F8] text-[#131314] font-semibold'
+              : 'bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10'
+          }`}
+          title={
+            activeSideTab === 'transcript'
+              ? 'Hide on-screen call transcript'
+              : 'Show live downloadable call transcript on screen'
+          }
+        >
+          <FileText
+            className={`w-4 h-4 shrink-0 ${
+              activeSideTab === 'transcript' ? 'text-[#131314]' : 'text-[#8AB4F8]'
+            }`}
+          />
+          <span>Transcript</span>
+        </button>
+
         {/* Executive Conclave Minutes */}
         <button
           type="button"
@@ -458,6 +484,25 @@ export const ConclaveControlBar: React.FC<ConclaveControlBarProps> = ({
           <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#282A2C] border border-white/15 text-[10px] font-mono tabular-nums text-[#E8EAED] flex items-center justify-center">
             {totalAiCount + 1}
           </span>
+        </button>
+
+        {/* Live Call Transcript Drawer Tab */}
+        <button
+          type="button"
+          onClick={() => onToggleSideTab('transcript')}
+          className={`relative p-2.5 rounded-full transition-colors cursor-pointer ${
+            activeSideTab === 'transcript'
+              ? 'bg-[#8AB4F8]/20 text-[#8AB4F8]'
+              : 'text-[#E8EAED] hover:bg-white/[0.08]'
+          }`}
+          title="Live on-screen & downloadable call transcript"
+        >
+          <FileText className="w-5 h-5" />
+          {transcriptTurnCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#282A2C] border border-white/15 text-[10px] font-mono tabular-nums text-[#8AB4F8] flex items-center justify-center">
+              {transcriptTurnCount}
+            </span>
+          )}
         </button>
 
         {/* In-Call Chat Tab */}

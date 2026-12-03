@@ -85,6 +85,7 @@ import { GreenRoomLobby } from './components/GreenRoomLobby';
 import { ClosedCaptions } from './components/ClosedCaptions';
 import { PresentationStage } from './components/PresentationStage';
 import { DebateMessageItem } from './components/DebateMessageItem';
+import { CallTranscriptPanel, triggerTranscriptDownload } from './components/CallTranscriptPanel';
 import { computeDebateFlowMap, getAgentColorInfo } from './utils/debateFlow';
 import { AgentMoodSliders } from './components/AgentMoodSliders';
 import { AgentPersonalityModal } from './components/AgentPersonalityModal';
@@ -805,6 +806,13 @@ export default function App() {
   const areAllAiMuted = useMemo(
     () => activeCallAgents.length > 0 && activeCallAgents.every((a) => a.isMuted),
     [activeCallAgents]
+  );
+  const spokenTurnCount = useMemo(
+    () =>
+      messages.filter(
+        (m) => m.agentId !== 'system' && stripTtsAnnotationsForDisplay(m.text).trim().length > 0
+      ).length,
+    [messages]
   );
 
   const pushPresenceToast = useCallback(
@@ -3771,7 +3779,7 @@ Format as clean Markdown with:
               Conclave
             </div>
 
-            {/* Zone 2: Concise Single-Line Workspace Links */}
+            {/* Zone 2: Concise Single-Line Workspace Links (5 links per Top Bar Contract) */}
             <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-[#9AA0A6]">
               <button
                 type="button"
@@ -3791,6 +3799,15 @@ Format as clean Markdown with:
               </button>
               <button
                 type="button"
+                onClick={() => handleToggleSideTab('transcript')}
+                className={`hover:text-[#F1F3F4] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeSideTab === 'transcript' ? 'text-[#8AB4F8]' : ''
+                }`}
+              >
+                Transcript{spokenTurnCount > 0 ? ` (${spokenTurnCount})` : ''}
+              </button>
+              <button
+                type="button"
                 onClick={() => handleToggleSideTab('materials')}
                 className={`hover:text-[#F1F3F4] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeSideTab === 'materials' ? 'text-[#8AB4F8]' : ''
@@ -3806,13 +3823,6 @@ Format as clean Markdown with:
                 }`}
               >
                 {meetingViewMode === 'presenting' ? 'Stop Sharing' : 'Share Screen'}
-              </button>
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="hover:text-[#F1F3F4] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                New Specialist
               </button>
             </nav>
 
@@ -4116,12 +4126,13 @@ Format as clean Markdown with:
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: 28 }}
                   transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                  className="w-full sm:w-[368px] bg-[#1E1F20] border-l border-white/[0.08] flex flex-col shrink-0 z-30 h-full"
+                  className="w-full sm:w-[388px] xl:w-[412px] bg-[#1E1F20] border-l border-white/[0.08] flex flex-col shrink-0 z-30 h-full"
                 >
                   <div className="px-4 pt-3.5 pb-3 border-b border-white/[0.08] shrink-0">
                     <div className="flex items-center justify-between mb-3">
                       <h2 className="text-sm font-semibold text-[#F1F3F4] font-display">
                         {activeSideTab === 'people' && 'Conclave People & Roster'}
+                        {activeSideTab === 'transcript' && 'Live Call Transcript'}
                         {activeSideTab === 'chat' && 'In-Call Messages'}
                         {activeSideTab === 'materials' && 'Shared Materials'}
                         {activeSideTab === 'controls' && 'Conclave Flow & Controls'}
@@ -4136,10 +4147,11 @@ Format as clean Markdown with:
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#131314]">
+                    <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-[#131314]">
                       {(
                         [
                           { id: 'people', label: 'People' },
+                          { id: 'transcript', label: 'Transcript' },
                           { id: 'chat', label: 'Chat' },
                           { id: 'materials', label: 'Files' },
                           { id: 'controls', label: 'Setup' },
@@ -4149,7 +4161,7 @@ Format as clean Markdown with:
                           key={t.id}
                           type="button"
                           onClick={() => setActiveSideTab(t.id)}
-                          className={`py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap truncate px-1 ${
                             activeSideTab === t.id
                               ? 'bg-[#282A2C] text-[#8AB4F8]'
                               : 'text-[#9AA0A6] hover:text-[#E8EAED]'
@@ -4417,9 +4429,57 @@ Format as clean Markdown with:
                     </div>
                   )}
 
-                  {/* TAB 2: IN-CALL CHAT & LIVE TRANSCRIPT */}
+                  {/* TAB 1B: DEDICATED ON-SCREEN DOWNLOADABLE CALL TRANSCRIPT */}
+                  {activeSideTab === 'transcript' && (
+                    <CallTranscriptPanel
+                      subject={task}
+                      desiredOutcome={desiredOutcome}
+                      hostName={hostName}
+                      messages={messages}
+                      activeAgents={activeCallAgents}
+                      availableAgents={availableAgents}
+                      files={files}
+                      whiteboardContent={whiteboardContent}
+                      liveTranscript={liveTranscript}
+                      speakingAgentId={speakingAgentId}
+                      onOpenAttachedAsset={handleOpenAttachedAsset}
+                    />
+                  )}
+
+                  {/* TAB 2: IN-CALL CHAT & QUICK TRANSCRIPT ACCESS */}
                   {activeSideTab === 'chat' && (
                     <div className="flex-1 flex flex-col min-h-0">
+                      {messages.length > 0 && (
+                        <div className="px-4 py-2 border-b border-white/[0.06] bg-[#1A1B1C] flex items-center justify-between gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setActiveSideTab('transcript')}
+                            className="text-[11px] text-[#8AB4F8] hover:underline font-medium cursor-pointer whitespace-nowrap"
+                          >
+                            View searchable transcript ({spokenTurnCount})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerTranscriptDownload('txt', {
+                                subject: task,
+                                desiredOutcome,
+                                hostName,
+                                messages,
+                                activeAgents: activeCallAgents,
+                                availableAgents,
+                                files,
+                                whiteboardContent,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#282A2C] hover:bg-[#37393B] text-[11px] text-[#E8EAED] border border-white/10 transition-colors cursor-pointer whitespace-nowrap"
+                            title="Download call transcript (.txt)"
+                          >
+                            <Download className="w-3 h-3 text-[#8AB4F8]" />
+                            <span>Download</span>
+                          </button>
+                        </div>
+                      )}
                       <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
                         {messages.length === 0 ? (
                           <div className="text-center py-12 px-4">
@@ -4933,6 +4993,7 @@ Format as clean Markdown with:
             onToggleSideTab={handleToggleSideTab}
             filesCount={files.length}
             unreadChatCount={unreadChatCount}
+            transcriptTurnCount={spokenTurnCount}
           />
         </div>
       )}

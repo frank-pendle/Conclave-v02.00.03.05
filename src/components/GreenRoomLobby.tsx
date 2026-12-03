@@ -497,12 +497,18 @@ export const GreenRoomLobby: React.FC<GreenRoomLobbyProps> = ({
                           <X className="w-3 h-3" />
                         </button>
 
-                        <div className="absolute bottom-1.5 left-2 right-2 pointer-events-none">
-                          <div className="text-[11px] font-medium text-[#F1F3F4] truncate">
-                            {agent.name}
-                          </div>
-                          <div className="text-[10px] text-[#9AA0A6] truncate">
-                            {agent.role}
+                        <div
+                          className="absolute bottom-2 left-2.5 right-2.5 pointer-events-none"
+                          title={`${agent.name} - ${agent.role}`}
+                        >
+                          <div className="text-[11px] text-[#F1F3F4] truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                            <span className="font-medium">{agent.name}</span>
+                            {agent.role && (
+                              <span className="text-[#D2D6DC] font-normal">
+                                {' - '}
+                                {agent.role}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>

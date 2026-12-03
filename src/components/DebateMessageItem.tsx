@@ -125,9 +125,26 @@ export const DebateMessageItem: React.FC<DebateMessageItemProps> = ({
 
         {/* Message Content */}
         <div className={`flex flex-col flex-1 min-w-0 ${isUser ? 'items-end' : 'items-start'}`}>
-          <div className="flex items-baseline gap-1.5 mb-1">
-            <span className="font-medium text-[#E8EAED] truncate max-w-[175px]">
+          <div className="flex items-baseline gap-1.5 mb-1 max-w-full">
+            <span
+              className="font-medium text-[#E8EAED] truncate max-w-[235px]"
+              title={
+                isUser
+                  ? `${message.agentName} - Host`
+                  : agent?.role
+                  ? `${message.agentName} - ${agent.role}`
+                  : message.agentName
+              }
+            >
               {message.agentName}
+              {isUser ? (
+                <span className="text-[#9AA0A6] font-normal">{' - Host'}</span>
+              ) : agent?.role ? (
+                <span className="text-[#9AA0A6] font-normal">
+                  {' - '}
+                  {agent.role}
+                </span>
+              ) : null}
             </span>
             <span className="text-[10px] font-mono tabular-nums text-[#9AA0A6] shrink-0">
               {new Date(message.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}

@@ -302,30 +302,29 @@ export const MeetingTile: React.FC<MeetingTileProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Authentic Google Meet Clean Unboxed Lower-Third Nameplate (Zero-Pill Metadata) */}
+      {/* Authentic Google Meet Clean Unboxed Lower-Third Nameplate (Name - Persona) */}
       <div className="absolute bottom-2.5 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
-        <div className="flex items-center gap-2 min-w-0">
+        <div
+          className="flex items-center gap-1.5 min-w-0 flex-1"
+          title={agent.role ? `${agent.name} - ${agent.role}` : agent.name}
+        >
           {isPinned && <Pin className="w-3 h-3 text-[#8AB4F8] shrink-0" />}
           <span
-            className={`text-xs sm:text-[13px] font-medium tracking-tight truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] ${
+            className={`text-xs sm:text-[13px] tracking-tight truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] ${
               effectiveMuted ? 'text-[#9AA0A6]' : 'text-[#F1F3F4]'
             }`}
           >
-            {agent.name}
-          </span>
-          {!compact && (
-            <>
-              <span className="text-white/40 text-xs shrink-0" aria-hidden="true">
-                ·
-              </span>
-              <span className="text-[11px] sm:text-xs text-[#9AA0A6] truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+            <span className="font-medium">{agent.name}</span>
+            {agent.role && (
+              <span className={effectiveMuted ? 'text-[#9AA0A6] font-normal' : 'text-[#D2D6DC] font-normal'}>
+                {' - '}
                 {agent.role}
               </span>
-            </>
-          )}
+            )}
+          </span>
         </div>
 
-        {/* Always-accessible quick Mute toggle on bottom right */}
+        {/* Always-accessible quick Mute toggle on bottom right (occupies width only when muted or hovered) */}
         {onToggleMute && (
           <button
             type="button"
@@ -333,10 +332,10 @@ export const MeetingTile: React.FC<MeetingTileProps> = ({
               e.stopPropagation();
               onToggleMute();
             }}
-            className={`pointer-events-auto px-2 py-0.5 rounded-md text-[11px] font-medium transition-opacity flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+            className={`pointer-events-auto px-2 py-0.5 rounded-md text-[11px] font-medium items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
               effectiveMuted
-                ? 'opacity-100 bg-[#F28B82]/20 text-[#F28B82] border border-[#F28B82]/30'
-                : 'opacity-0 group-hover:opacity-100 bg-black/55 hover:bg-black/80 text-[#E8EAED] border border-white/10'
+                ? 'flex bg-[#F28B82]/20 text-[#F28B82] border border-[#F28B82]/30'
+                : 'hidden group-hover:flex bg-black/65 hover:bg-black/85 text-[#E8EAED] border border-white/10'
             }`}
             title={effectiveMuted ? `Unmute ${agent.name}` : `Mute ${agent.name}`}
           >
