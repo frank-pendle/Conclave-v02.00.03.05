@@ -52,6 +52,26 @@ export type Message = {
   sequenceIndex?: number;
   respondingTo?: string;
   isStreaming?: boolean;
+  attachedAssetId?: string;
+  attachedAssetTitle?: string;
+};
+
+export type ChartDataPoint = {
+  label: string;
+  value: number;
+  secondaryValue?: number;
+  note?: string;
+};
+
+export type ChartAssetSpec = {
+  title: string;
+  subtitle?: string;
+  chartType: 'bar' | 'comparison' | 'line';
+  unit?: string;
+  seriesLabel: string;
+  secondarySeriesLabel?: string;
+  dataPoints: ChartDataPoint[];
+  takeaway?: string;
 };
 
 export type GeneratedFile = {
@@ -61,8 +81,14 @@ export type GeneratedFile = {
   createdAt: Date;
   createdBy: string;
   type?: 'uploaded' | 'generated' | 'whiteboard';
-  fileType?: 'html' | 'md' | 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'csv' | 'txt' | 'json' | string;
+  assetKind?: 'document' | 'chart' | 'image' | 'whiteboard';
+  fileType?: 'html' | 'md' | 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'csv' | 'txt' | 'json' | 'chart' | 'png' | string;
   size?: number;
+  chartSpec?: ChartAssetSpec;
+  imageUrl?: string;
+  visualPrompt?: string;
+  isGeneratingAsset?: boolean;
+  assetError?: string;
   metadata?: {
     pages?: number;
     pageCount?: number;
@@ -73,6 +99,23 @@ export type GeneratedFile = {
     wordCount?: number;
     summary?: string;
   };
+};
+
+export type ThoughtForecastBeat = {
+  speakerName: string;
+  speakerRole: string;
+  plannedMove: string;
+};
+
+export type LiveCoordinatorForecast = {
+  detectedCue: string;
+  situationSummary: string;
+  activeSpeakerId?: string;
+  thinkingLabel?: string;
+  deliberateIntent?: string;
+  recommendedToolAction?: 'none' | 'update_whiteboard' | 'create_chart' | 'generate_visual' | 'create_document' | string;
+  upcomingBeats: ThoughtForecastBeat[];
+  updatedAt: number;
 };
 
 export type CollaborationMode = 'sequential' | 'parallel' | 'round-robin';
@@ -102,7 +145,31 @@ export type FloatingReaction = {
   createdAt: number;
 };
 
-export type MeetingPhase = 'kickoff' | 'exploration' | 'convergence' | 'adjourned';
+export type ConclaveSessionStage = 'lobby' | 'active';
+
+export type MeetingPhase =
+  | 'greetings'
+  | 'alignment'
+  | 'exploration'
+  | 'convergence'
+  | 'wrap-up'
+  | 'adjourned';
+
+export type SpeechKinematics = {
+  rms: number;       // 0..1 overall syllable volume envelope
+  lowMid: number;    // 0..1 fundamental vocal chest/jaw resonance (150-1200 Hz)
+  highFreq: number;  // 0..1 consonant & sibilant articulation (1.3-4.5 kHz)
+  cadencePhase: number; // continuous time phase for natural head & posture micro-sway
+};
+
+export type PresenceToast = {
+  id: string;
+  agentName: string;
+  agentRole: string;
+  type: 'joined' | 'left' | 'shared';
+  detail?: string;
+  createdAt: number;
+};
 
 export type RaisedHandInfo = {
   agentId: string;

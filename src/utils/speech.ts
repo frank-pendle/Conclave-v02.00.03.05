@@ -1,4 +1,5 @@
-// Neural Gemini 3.8 TTS + Real Web Audio AnalyserNode voice sync + Instant Web Speech fallback
+// Neural Gemini 3.8 TTS + Multi-band Web Audio AnalyserNode vocal kinematics + Google Meet chimes
+import { SpeechKinematics } from '../types';
 import {
   getDistinctVoiceProfile,
   getAssignedVoiceForAgent,
@@ -11,7 +12,7 @@ let isSpeakingActive = false;
 let currentSpokenText = '';
 let recentAgentUtterances: string[] = [];
 
-// Shared Web Audio context for real-time RMS speech envelope analysis
+// Shared Web Audio context for real-time multi-band speech kinematics & subtle Google Meet chimes
 let sharedAudioCtx: AudioContext | null = null;
 
 function getSharedAudioContext(): AudioContext | null {
@@ -27,7 +28,13 @@ function getSharedAudioContext(): AudioContext | null {
   return sharedAudioCtx;
 }
 
-// Default to 'cloud' (Gemini 3.8 Neural TTS) for lifelike team voices!
+export const ZERO_KINEMATICS: SpeechKinematics = {
+  rms: 0,
+  lowMid: 0,
+  highFreq: 0,
+  cadencePhase: 0,
+};
+
 export type SpeechEnginePreference = 'auto' | 'cloud' | 'browser';
 let speechEnginePreference: SpeechEnginePreference = (() => {
   if (typeof window !== 'undefined') {
@@ -115,10 +122,6 @@ export function clearRecentAgentUtterances(): void {
   currentSpokenText = '';
 }
 
-/**
- * Strips Gemini 3.8 TTS inline vocal markers (`|mhm|`, `|yeah|`, `<breath>`, `<laugh>`)
- * so captions and chat messages always read cleanly as human text.
- */
 export function stripTtsAnnotationsForDisplay(rawText: string): string {
   if (!rawText) return '';
   return rawText
@@ -134,10 +137,6 @@ export function stripTtsAnnotationsForDisplay(rawText: string): string {
     .trim();
 }
 
-/**
- * Prepares text for Gemini 3.8 neural TTS while preserving intentional backchanneling (`|mhm|`, `|yeah|`)
- * and subtle breath markers (`<breath>`).
- */
 export function cleanTextForSpeech(rawText: string, preserveExpressiveTags = true): string {
   if (!rawText) return '';
 
@@ -211,6 +210,7 @@ export interface PlayAgentSpeechOptions {
   voiceStyle?: string;
   onStart?: () => void;
   onAudioLevel?: (level: number) => void;
+  onSpeechKinematics?: (kinematics: SpeechKinematics) => void;
   engine?: SpeechEnginePreference;
   pitch?: number;
   rate?: number;
@@ -287,14 +287,16 @@ async function fetchAudioBlob(
 }
 
 /**
- * Plays a WAV/audio Blob while measuring real-time voice envelope via Web Audio AnalyserNode
- * so participant camera tiles animate in true sync with spoken syllables.
+ * Plays a WAV/audio Blob while measuring real-time multi-band Web Audio kinematics
+ * (RMS volume + low-mid chest/jaw vocal resonance + high-frequency consonant articulation)
+ * so webcam avatars move with lifelike human cadence.
  */
 function playBlobWithRealAnalyser(
   audioBlob: Blob,
   signal: AbortSignal,
   onStartOnce: () => void,
-  onAudioLevel?: (level: number) => void
+  onAudioLevel?: (level: number) => void,
+  onSpeechKinematics?: (kinematics: SpeechKinematics) => void
 ): Promise<void> {
   return new Promise<void>((chunkResolve, chunkReject) => {
     if (signal.aborted) {
@@ -304,7 +306,7 @@ function playBlobWithRealAnalyser(
 
     const audioUrl = URL.createObjectURL(audioBlob);
     const audio = new Audio(audioUrl);
-    audio.playbackRate = 1.05;
+    audio.playbackRate = 1.04;
     (audio as any).preservesPitch = true;
     currentAudio = audio;
 
@@ -312,6 +314,7 @@ function playBlobWithRealAnalyser(
     let fallbackTimer: any = null;
     let sourceNode: MediaElementAudioSourceNode | null = null;
     let analyser: AnalyserNode | null = null;
+    const startTs = performance.now();
 
     const cleanupAudio = () => {
       if (rafId !== null) {
@@ -332,14 +335,13 @@ function playBlobWithRealAnalyser(
       }
     };
 
-    // Connect real Web Audio AnalyserNode if available
     const ctx = getSharedAudioContext();
-    if (ctx && onAudioLevel) {
+    if (ctx && (onAudioLevel || onSpeechKinematics)) {
       try {
         sourceNode = ctx.createMediaElementSource(audio);
         analyser = ctx.createAnalyser();
-        analyser.fftSize = 128;
-        analyser.smoothingTimeConstant = 0.65;
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.62;
         sourceNode.connect(analyser);
         analyser.connect(ctx.destination);
       } catch {
@@ -349,28 +351,65 @@ function playBlobWithRealAnalyser(
 
     audio.onplay = () => {
       onStartOnce();
-      if (analyser && onAudioLevel) {
+      if (analyser && (onAudioLevel || onSpeechKinematics)) {
         const timeData = new Uint8Array(analyser.fftSize);
+        const freqData = new Uint8Array(analyser.frequencyBinCount);
+
         const tick = () => {
           if (currentAudio !== audio || audio.paused || audio.ended) return;
+
           analyser!.getByteTimeDomainData(timeData);
           let sumSquares = 0;
           for (let i = 0; i < timeData.length; i++) {
             const centered = (timeData[i] - 128) / 128;
             sumSquares += centered * centered;
           }
-          const rms = Math.sqrt(sumSquares / timeData.length);
-          const normalized = Math.min(1, rms * 3.8);
-          onAudioLevel(normalized);
+          const rms = Math.min(1, Math.sqrt(sumSquares / timeData.length) * 3.8);
+
+          analyser!.getByteFrequencyData(freqData);
+          // Low-mid vocal chest & vowel resonance (~170Hz - 1.2kHz at 44.1/48kHz, bins 1..12)
+          let lowSum = 0;
+          const lowEnd = Math.min(13, freqData.length);
+          for (let i = 1; i < lowEnd; i++) {
+            lowSum += freqData[i];
+          }
+          const lowMid = Math.min(1, lowSum / Math.max(1, (lowEnd - 1) * 185));
+
+          // High-mid consonant & sibilant articulation (~1.3kHz - 4.8kHz, bins 13..42)
+          let highSum = 0;
+          const highEnd = Math.min(43, freqData.length);
+          for (let i = 13; i < highEnd; i++) {
+            highSum += freqData[i];
+          }
+          const highFreq = Math.min(1, highSum / Math.max(1, (highEnd - 13) * 145));
+
+          const cadencePhase = (performance.now() - startTs) / 1000;
+
+          onAudioLevel?.(rms);
+          onSpeechKinematics?.({
+            rms,
+            lowMid,
+            highFreq,
+            cadencePhase,
+          });
+
           rafId = requestAnimationFrame(tick);
         };
         rafId = requestAnimationFrame(tick);
-      } else if (onAudioLevel) {
+      } else if (onAudioLevel || onSpeechKinematics) {
         fallbackTimer = setInterval(() => {
           if (currentAudio === audio) {
-            onAudioLevel(0.35 + Math.random() * 0.45);
+            const t = (performance.now() - startTs) / 1000;
+            const lvl = 0.32 + Math.abs(Math.sin(t * 6.5)) * 0.42;
+            onAudioLevel?.(lvl);
+            onSpeechKinematics?.({
+              rms: lvl,
+              lowMid: 0.28 + Math.abs(Math.sin(t * 4.8)) * 0.45,
+              highFreq: 0.18 + Math.abs(Math.cos(t * 9.2)) * 0.35,
+              cadencePhase: t,
+            });
           }
-        }, 70);
+        }, 65);
       }
     };
 
@@ -405,6 +444,7 @@ export async function playAgentSpeech(
   const voiceStyle = options.voiceStyle;
   const onStart = options.onStart;
   const onAudioLevel = options.onAudioLevel;
+  const onSpeechKinematics = options.onSpeechKinematics;
   const engine = options.engine || speechEnginePreference;
 
   const expressiveSpeechText = cleanTextForSpeech(text, true);
@@ -420,11 +460,16 @@ export async function playAgentSpeech(
   const abortController = new AbortController();
   currentAbortController = abortController;
 
+  const resetKinematics = () => {
+    onAudioLevel?.(0);
+    onSpeechKinematics?.(ZERO_KINEMATICS);
+  };
+
   return new Promise<void>(async (resolve) => {
     currentResolve = resolve;
 
     if (engine === 'browser') {
-      fallbackBrowserSpeech(plainSpeechText, options, resolve, onAudioLevel, onStart);
+      fallbackBrowserSpeech(plainSpeechText, options, resolve, onAudioLevel, onStart, onSpeechKinematics);
       return;
     }
 
@@ -442,7 +487,14 @@ export async function playAgentSpeech(
     const cloudTimeout = setTimeout(() => {
       if (!hasStartedSpeaking && !abortController.signal.aborted) {
         abortController.abort();
-        fallbackBrowserSpeech(plainSpeechText, options, resolve, onAudioLevel, triggerStartOnce);
+        fallbackBrowserSpeech(
+          plainSpeechText,
+          options,
+          resolve,
+          onAudioLevel,
+          triggerStartOnce,
+          onSpeechKinematics
+        );
       }
     }, 5200);
 
@@ -461,9 +513,10 @@ export async function playAgentSpeech(
             fullAudio.blob,
             abortController.signal,
             triggerStartOnce,
-            onAudioLevel
+            onAudioLevel,
+            onSpeechKinematics
           );
-          onAudioLevel?.(0);
+          resetKinematics();
           currentResolve = null;
           notifySpeechState(false, '');
           resolve();
@@ -473,7 +526,14 @@ export async function playAgentSpeech(
         clearTimeout(cloudTimeout);
         if (abortController.signal.aborted) return;
       }
-      fallbackBrowserSpeech(plainSpeechText, options, resolve, onAudioLevel, triggerStartOnce);
+      fallbackBrowserSpeech(
+        plainSpeechText,
+        options,
+        resolve,
+        onAudioLevel,
+        triggerStartOnce,
+        onSpeechKinematics
+      );
       return;
     }
 
@@ -496,7 +556,14 @@ export async function playAgentSpeech(
       if (abortController.signal.aborted) return;
 
       if (!firstResult) {
-        fallbackBrowserSpeech(plainSpeechText, options, resolve, onAudioLevel, triggerStartOnce);
+        fallbackBrowserSpeech(
+          plainSpeechText,
+          options,
+          resolve,
+          onAudioLevel,
+          triggerStartOnce,
+          onSpeechKinematics
+        );
         return;
       }
 
@@ -504,7 +571,8 @@ export async function playAgentSpeech(
         firstResult.blob,
         abortController.signal,
         triggerStartOnce,
-        onAudioLevel
+        onAudioLevel,
+        onSpeechKinematics
       );
 
       for (let i = 0; i < subsequentPromises.length; i++) {
@@ -515,27 +583,42 @@ export async function playAgentSpeech(
             nextResult.blob,
             abortController.signal,
             triggerStartOnce,
-            onAudioLevel
+            onAudioLevel,
+            onSpeechKinematics
           );
         } else {
           const remainingPlain = stripTtsAnnotationsForDisplay(chunks.slice(i + 1).join(' '));
           if (remainingPlain.trim()) {
             await new Promise<void>((subResolve) => {
-              fallbackBrowserSpeech(remainingPlain, options, subResolve, onAudioLevel);
+              fallbackBrowserSpeech(
+                remainingPlain,
+                options,
+                subResolve,
+                onAudioLevel,
+                undefined,
+                onSpeechKinematics
+              );
             });
           }
           break;
         }
       }
 
-      onAudioLevel?.(0);
+      resetKinematics();
       currentResolve = null;
       notifySpeechState(false, '');
       resolve();
     } catch {
       clearTimeout(cloudTimeout);
       if (abortController.signal.aborted) return;
-      fallbackBrowserSpeech(plainSpeechText, options, resolve, onAudioLevel, triggerStartOnce);
+      fallbackBrowserSpeech(
+        plainSpeechText,
+        options,
+        resolve,
+        onAudioLevel,
+        triggerStartOnce,
+        onSpeechKinematics
+      );
     }
   });
 }
@@ -545,7 +628,8 @@ function fallbackBrowserSpeech(
   options: PlayAgentSpeechOptions,
   onComplete: () => void,
   onAudioLevel?: (level: number) => void,
-  onStart?: () => void
+  onStart?: () => void,
+  onSpeechKinematics?: (kinematics: SpeechKinematics) => void
 ): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     notifySpeechState(false, '');
@@ -595,6 +679,7 @@ function fallbackBrowserSpeech(
   utterance.rate = options.rate ?? Math.min(1.12, matched.rate);
 
   let levelInterval: any = null;
+  const startTs = performance.now();
 
   const cleanup = () => {
     activeUtterances.delete(utterance);
@@ -607,6 +692,7 @@ function fallbackBrowserSpeech(
       levelInterval = null;
     }
     onAudioLevel?.(0);
+    onSpeechKinematics?.(ZERO_KINEMATICS);
     currentResolve = null;
     notifySpeechState(false, '');
   };
@@ -617,8 +703,16 @@ function fallbackBrowserSpeech(
       onStart?.();
     } catch {}
     levelInterval = setInterval(() => {
-      onAudioLevel?.(0.3 + Math.random() * 0.45);
-    }, 80);
+      const t = (performance.now() - startTs) / 1000;
+      const lvl = 0.28 + Math.abs(Math.sin(t * 6.8)) * 0.44;
+      onAudioLevel?.(lvl);
+      onSpeechKinematics?.({
+        rms: lvl,
+        lowMid: 0.25 + Math.abs(Math.sin(t * 5.1)) * 0.46,
+        highFreq: 0.16 + Math.abs(Math.cos(t * 8.9)) * 0.34,
+        cadencePhase: t,
+      });
+    }, 70);
   };
 
   utterance.onend = () => {
@@ -634,6 +728,58 @@ function fallbackBrowserSpeech(
   window.speechSynthesis.speak(utterance);
 }
 
+/**
+ * Subtle Google Meet participant join chime (warm ascending two-note tone)
+ */
+export function playJoinChime(): void {
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
+  try {
+    const playNote = (freq: number, start: number, dur: number, peak = 0.065) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur);
+    };
+    const now = ctx.currentTime;
+    playNote(392.0, now, 0.16, 0.055);        // G4
+    playNote(587.33, now + 0.11, 0.28, 0.065); // D5
+  } catch {}
+}
+
+/**
+ * Subtle Google Meet participant step-out chime (gentle descending two-note tone)
+ */
+export function playLeaveChime(): void {
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
+  try {
+    const playNote = (freq: number, start: number, dur: number, peak = 0.05) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur);
+    };
+    const now = ctx.currentTime;
+    playNote(523.25, now, 0.14, 0.048);       // C5
+    playNote(392.0, now + 0.1, 0.24, 0.042);  // G4
+  } catch {}
+}
+
 export function playHandRaiseChime(): void {
   const ctx = getSharedAudioContext();
   if (!ctx) return;
@@ -644,7 +790,7 @@ export function playHandRaiseChime(): void {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, startTime);
       gain.gain.setValueAtTime(0.0001, startTime);
-      gain.gain.exponentialRampToValueAtTime(0.09, startTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.08, startTime + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -669,7 +815,7 @@ export function playReactionPop(): void {
     osc.frequency.setValueAtTime(420, now);
     osc.frequency.exponentialRampToValueAtTime(760, now + 0.08);
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(0.06, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.055, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
     osc.connect(gain);
     gain.connect(ctx.destination);

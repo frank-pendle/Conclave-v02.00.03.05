@@ -1,4 +1,4 @@
-// Speech recognition and audio stream capture for natural Zoom meeting listening
+// Speech recognition and audio stream capture for natural Conclave Google Meet listening
 import { isAnySpeechPlaying, subscribeSpeechState } from './speech';
 
 type SpeechCallback = (transcript: string, isFinal: boolean) => void;
@@ -63,51 +63,63 @@ export function isQuestionUtterance(rawText: string): boolean {
 }
 
 /**
- * Detects whether an agent's speech includes a question directed toward the meeting host/user
+ * Detects whether an agent's speech includes a direct question to the human Host
+ * (while ignoring questions explicitly addressed to another AI colleague on the call).
  */
-export function isAgentQuestionDirectedAtHost(rawText: string, hostName: string = 'You'): boolean {
+export function isAgentQuestionDirectedAtHost(
+  rawText: string,
+  hostName: string = 'You',
+  colleagueNames: string[] = []
+): boolean {
   if (!rawText) return false;
   const text = rawText.trim();
   if (!text) return false;
 
   const lower = text.toLowerCase();
   const hostLower = hostName.toLowerCase().replace(/[^\w\s]/g, '').trim();
-
-  const mentionsHostExplicitly = 
-    lower.includes('host') || 
-    (hostLower && hostLower !== 'you' && lower.includes(hostLower)) ||
-    lower.includes('what do you think') ||
-    lower.includes('what are your thoughts') ||
-    lower.includes('your thoughts') ||
-    lower.includes('do you agree') ||
-    lower.includes('would you like') ||
-    lower.includes('should we proceed') ||
-    lower.includes('how would you') ||
-    lower.includes('your take') ||
-    lower.includes('your call') ||
-    lower.includes('your decision') ||
-    lower.includes('let us know') ||
-    lower.includes('what say you');
-
   const hasQuestionMark = text.includes('?');
+  if (!hasQuestionMark && !isQuestionUtterance(text)) return false;
 
-  if (mentionsHostExplicitly && (hasQuestionMark || isQuestionUtterance(text))) {
+  const sentences = text.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  const questionSentences = sentences.filter((s) => s.includes('?'));
+  const targetSentence = (
+    questionSentences[questionSentences.length - 1] ||
+    sentences[sentences.length - 1] ||
+    text
+  ).toLowerCase();
+
+  // If the question explicitly addresses another AI colleague by first name (and NOT the host),
+  // let that colleague answer directly in the autonomous flow!
+  const mentionsHostInTarget =
+    targetSentence.includes('host') ||
+    (hostLower && hostLower !== 'you' && new RegExp(`\\b${hostLower}\\b`, 'i').test(targetSentence));
+
+  if (!mentionsHostInTarget && colleagueNames.length > 0) {
+    const addressedColleague = colleagueNames.some((cName) => {
+      const first = cName.split(/[\s()]+/)[0]?.toLowerCase();
+      return first && first.length >= 2 && new RegExp(`\\b${first}\\b`, 'i').test(targetSentence);
+    });
+    if (addressedColleague) {
+      return false;
+    }
+  }
+
+  if (mentionsHostInTarget) {
     return true;
   }
 
-  // Also check if sentence ends in question mark and addresses "you"
-  if (hasQuestionMark) {
-    const sentences = text.split(/[.!?]+/).map(s => s.trim()).filter(Boolean);
-    const lastSentence = (sentences[sentences.length - 1] || text).toLowerCase();
-    if (
-      lastSentence.includes('you') || 
-      lastSentence.includes('your') || 
-      lastSentence.includes('host') ||
-      lastSentence.includes('we proceed') ||
-      lastSentence.includes('next step')
-    ) {
-      return true;
-    }
+  // Check if host is named earlier in the turn alongside a direct second-person question
+  const mentionsHostAnywhere =
+    lower.includes('host') ||
+    (hostLower && hostLower !== 'you' && new RegExp(`\\b${hostLower}\\b`, 'i').test(lower));
+
+  if (
+    mentionsHostAnywhere &&
+    /\b(what do you think|your thoughts|do you agree|would you like|should we|how would you|your take|your call|how do you want)\b/i.test(
+      targetSentence
+    )
+  ) {
+    return true;
   }
 
   return false;

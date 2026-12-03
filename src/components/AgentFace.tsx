@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Camera, Loader2 } from 'lucide-react';
-import { Agent, ListenerCue } from '../types';
+import { Agent, ListenerCue, SpeechKinematics } from '../types';
 import { getUniqueAvatarForAgent, getAgentMonogramProfile } from '../utils/avatars';
 
 interface AgentFaceProps {
@@ -12,6 +12,7 @@ interface AgentFaceProps {
   isHandRaised?: boolean;
   isMuted?: boolean;
   audioLevel?: number; // 0 to 1 real RMS envelope
+  speechKinematics?: SpeechKinematics | null;
   listenerCue?: ListenerCue | null;
   onGeneratePortrait?: (agent: Agent) => Promise<void>;
   isGeneratingPortrait?: boolean;
@@ -24,20 +25,41 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
   isThinking = false,
   isMuted = false,
   audioLevel = 0,
+  speechKinematics = null,
   listenerCue = null,
   onGeneratePortrait,
   isGeneratingPortrait = false,
 }) => {
   const [imgError, setImgError] = useState(false);
+
+  // Reset error state if a fresh portrait URL arrives (e.g. from gemini-nano-banana-2.1)
+  useEffect(() => {
+    setImgError(false);
+  }, [agent.avatarUrl]);
+
   const avatarImage = !imgError ? getUniqueAvatarForAgent(agent, roster) : undefined;
   const monogram = getAgentMonogramProfile(agent);
 
-  const clampedLevel = Math.max(0, Math.min(1, audioLevel));
-  const isNodding = !isSpeaking && !isMuted && (listenerCue?.cue === 'nodding' || listenerCue?.cue === 'agreeing');
+  const clampedLevel = Math.max(0, Math.min(1, speechKinematics?.rms ?? audioLevel));
+  const lowMid = Math.max(0, Math.min(1, speechKinematics?.lowMid ?? clampedLevel * 0.85));
+  const highFreq = Math.max(0, Math.min(1, speechKinematics?.highFreq ?? clampedLevel * 0.55));
+  const phase = speechKinematics?.cadencePhase ?? 0;
 
-  // Subtle organic camera presence: real webcam breathing + audio-reactive speaking cadence + listener head nods
-  const activeScale = isSpeaking ? 1.015 + clampedLevel * 0.024 : 1.01;
-  const activeY = isSpeaking ? -clampedLevel * 3.5 : 0;
+  const isNodding =
+    !isSpeaking && !isMuted && (listenerCue?.cue === 'nodding' || listenerCue?.cue === 'agreeing');
+  const isWeighing = !isSpeaking && !isMuted && listenerCue?.cue === 'countering';
+
+  // Deterministic per-person resting phase offset so colleagues never breathe in robotic unison
+  const personaPhaseSeed = ((agent.id.charCodeAt(0) || 7) + (agent.name.charCodeAt(0) || 13)) % 5;
+  const restingDuration = 5.1 + personaPhaseSeed * 0.45;
+
+  // Lifelike multi-band webcam kinematics while speaking:
+  // - lowMid vocal chest resonance drives subtle posture scale & vertical syllable cadence
+  // - highFreq consonant articulation + cadencePhase drive natural conversational micro-head sway & tilt
+  const speakingScale = 1.018 + lowMid * 0.02 + highFreq * 0.008;
+  const speakingY = -(lowMid * 3.1 + clampedLevel * 1.4);
+  const speakingX = Math.sin(phase * 1.7 + personaPhaseSeed) * (0.9 + lowMid * 1.6);
+  const speakingRotate = Math.cos(phase * 2.3 + personaPhaseSeed) * (0.22 + highFreq * 0.52);
 
   return (
     <div
@@ -49,31 +71,41 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
           animate={
             isSpeaking
               ? {
-                  scale: activeScale,
-                  y: activeY,
+                  scale: speakingScale,
+                  y: speakingY,
+                  x: speakingX,
+                  rotate: speakingRotate,
                 }
               : isNodding
               ? {
-                  y: [0, 3.5, -1, 3, 0],
-                  scale: [1.01, 1.018, 1.01, 1.016, 1.01],
-                  transition: { duration: 1.4, repeat: Infinity, ease: 'easeInOut' },
+                  y: [0, 4.2, -0.8, 3.4, 0],
+                  rotate: [0, 0.45, -0.2, 0.35, 0],
+                  scale: [1.012, 1.02, 1.012, 1.018, 1.012],
+                  transition: { duration: 1.35, repeat: Infinity, ease: 'easeInOut' },
                 }
-              : isThinking
+              : isWeighing || isThinking
               ? {
-                  scale: [1.01, 1.022, 1.01],
-                  x: [0, -2, 1.5, 0],
-                  transition: { duration: 3.2, repeat: Infinity, ease: 'easeInOut' },
+                  scale: [1.012, 1.022, 1.014, 1.012],
+                  x: [0, -2.2, 1.6, 0],
+                  rotate: [0, -0.55, 0.35, 0],
+                  transition: { duration: 3.1, repeat: Infinity, ease: 'easeInOut' },
                 }
               : {
-                  // Subtle resting life-breathing so teammates never look like frozen JPEGs
-                  scale: [1.005, 1.014, 1.005],
-                  y: [0, -1.2, 0],
-                  transition: { duration: 5.5, repeat: Infinity, ease: 'easeInOut' },
+                  // Organic individual resting breathing & micro-gaze presence
+                  scale: [1.008, 1.016, 1.011, 1.008],
+                  y: [0, -1.3, -0.4, 0],
+                  x: [0, 0.6, -0.5, 0],
+                  rotate: [0, 0.16, -0.14, 0],
+                  transition: {
+                    duration: restingDuration,
+                    repeat: Infinity,
+                    ease: 'easeInOut',
+                  },
                 }
           }
           transition={
             isSpeaking
-              ? { type: 'spring', stiffness: 320, damping: 24, mass: 0.5 }
+              ? { type: 'spring', stiffness: 310, damping: 25, mass: 0.48 }
               : undefined
           }
           className="relative w-full h-full will-change-transform"
@@ -83,24 +115,37 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
             alt={`${agent.name} — ${agent.role}`}
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
-            className={`w-full h-full object-cover object-[center_22%] transition-opacity duration-300 ${
-              isMuted ? 'brightness-[0.78] saturate-[0.85]' : 'brightness-[0.98] contrast-[1.02]'
+            className={`w-full h-full object-cover object-[center_21%] transition-opacity duration-300 ${
+              isMuted
+                ? 'brightness-[0.78] saturate-[0.86]'
+                : 'brightness-[0.99] contrast-[1.03] saturate-[1.02]'
             }`}
             loading="eager"
           />
 
-          {/* Natural studio ambient light shift when speaking */}
+          {/* Subtle natural laptop monitor illumination & optical depth vignette */}
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'radial-gradient(ellipse at 50% 44%, transparent 56%, rgba(12, 13, 15, 0.32) 100%)',
+            }}
+          />
+
+          {/* Dynamic screen-light reflection on face/shoulders modulated by multi-band speech energy */}
           {isSpeaking && (
             <div
               className="absolute inset-0 pointer-events-none transition-opacity duration-75"
               style={{
-                background: `radial-gradient(circle at 50% 38%, rgba(138,180,248,${0.05 + clampedLevel * 0.14}), transparent 68%)`,
+                background: `radial-gradient(circle at 50% 36%, rgba(154, 193, 252, ${
+                  0.04 + lowMid * 0.1 + highFreq * 0.06
+                }), transparent 66%)`,
               }}
             />
           )}
         </motion.div>
       ) : (
-        /* Authentic Google Meet Studio Monogram Camera-Off / Custom Portrait Slot */
+        /* Authentic Google Meet Studio Monogram / Live Camera Initialization Slot */
         <div
           className={`relative w-full h-full flex flex-col items-center justify-center bg-gradient-to-br ${monogram.gradientClass}`}
         >
@@ -108,19 +153,19 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
             <>
               <motion.div
                 animate={{
-                  scale: 1 + clampedLevel * 0.65,
-                  opacity: 0.18 + clampedLevel * 0.35,
+                  scale: 1 + clampedLevel * 0.68,
+                  opacity: 0.18 + lowMid * 0.36,
                 }}
-                transition={{ duration: 0.08 }}
+                transition={{ duration: 0.07 }}
                 className="absolute w-24 h-24 sm:w-28 sm:h-28 rounded-full pointer-events-none"
                 style={{ backgroundColor: monogram.accentHex }}
               />
               <motion.div
                 animate={{
-                  scale: 1 + clampedLevel * 0.35,
-                  opacity: 0.25 + clampedLevel * 0.4,
+                  scale: 1 + clampedLevel * 0.36,
+                  opacity: 0.25 + highFreq * 0.4,
                 }}
-                transition={{ duration: 0.08 }}
+                transition={{ duration: 0.07 }}
                 className="absolute w-20 h-20 sm:w-24 sm:h-24 rounded-full pointer-events-none"
                 style={{ backgroundColor: monogram.accentHex }}
               />
@@ -134,28 +179,25 @@ export const AgentFace: React.FC<AgentFaceProps> = ({
             {monogram.initials}
           </div>
 
-          {onGeneratePortrait && (
-            <button
-              type="button"
-              disabled={isGeneratingPortrait}
-              onClick={(e) => {
-                e.stopPropagation();
-                onGeneratePortrait(agent);
-              }}
-              className="relative z-20 mt-3 px-3 py-1.5 rounded-lg bg-black/50 hover:bg-black/75 text-[#E8EAED] text-[11px] font-medium border border-white/15 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
-            >
-              {isGeneratingPortrait ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8AB4F8]" />
-                  <span>Generating Camera...</span>
-                </>
-              ) : (
-                <>
-                  <Camera className="w-3.5 h-3.5 text-[#8AB4F8]" />
-                  <span>Generate Studio Camera</span>
-                </>
-              )}
-            </button>
+          {isGeneratingPortrait ? (
+            <div className="relative z-20 mt-3 px-3 py-1.5 rounded-lg bg-black/55 text-[#E8EAED] text-[11px] font-medium border border-white/12 flex items-center gap-1.5 whitespace-nowrap">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8AB4F8]" />
+              <span>Connecting HD camera...</span>
+            </div>
+          ) : (
+            onGeneratePortrait && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onGeneratePortrait(agent);
+                }}
+                className="relative z-20 mt-3 px-3 py-1.5 rounded-lg bg-black/50 hover:bg-black/75 text-[#E8EAED] text-[11px] font-medium border border-white/15 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#8AB4F8]" />
+                <span>Turn On HD Camera</span>
+              </button>
+            )
           )}
         </div>
       )}

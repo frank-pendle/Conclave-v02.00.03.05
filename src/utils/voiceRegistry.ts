@@ -118,7 +118,7 @@ export function getDistinctVoiceProfile(
     'richard', 'robert', 'steve', 'puck', 'fenrir', 'charon'
   ];
   const femaleKeywords = [
-    'she', 'her', 'ms', 'mrs', 'woman', 'female', 'sarah', 'simone', 'mia', 
+    'she', 'her', 'ms', 'mrs', 'woman', 'female', 'sally', 'simone', 'mia', 
     'rachel', 'elena', 'samantha', 'emma', 'olivia', 'anna', 'lisa', 'kore', 'aoede', 'zephyr'
   ];
 

@@ -9,7 +9,7 @@ import {
   X,
   MessageSquarePlus,
 } from 'lucide-react';
-import { Agent, ParticipantStatus, ListenerCue } from '../types';
+import { Agent, ParticipantStatus, ListenerCue, SpeechKinematics } from '../types';
 import { AgentFace } from './AgentFace';
 
 interface MeetingTileProps {
@@ -25,6 +25,7 @@ interface MeetingTileProps {
   isPinned?: boolean;
   compact?: boolean;
   audioLevel?: number;
+  speechKinematics?: SpeechKinematics | null;
   listenerCue?: ListenerCue | null;
   onRemove?: () => void;
   onToggleMute?: () => void;
@@ -35,6 +36,7 @@ interface MeetingTileProps {
   onEditPersonality?: (agent: Agent) => void;
   onGeneratePortrait?: (agent: Agent) => Promise<void>;
   isGeneratingPortrait?: boolean;
+  thinkingLabel?: string;
 }
 
 export const MeetingTile: React.FC<MeetingTileProps> = ({
@@ -50,6 +52,7 @@ export const MeetingTile: React.FC<MeetingTileProps> = ({
   isPinned = false,
   compact = false,
   audioLevel = 0,
+  speechKinematics = null,
   listenerCue = null,
   onRemove,
   onToggleMute,
@@ -60,15 +63,18 @@ export const MeetingTile: React.FC<MeetingTileProps> = ({
   onEditPersonality,
   onGeneratePortrait,
   isGeneratingPortrait = false,
+  thinkingLabel,
 }) => {
   const effectiveMuted = isMuted || Boolean(agent.isMuted);
   const hasHandRaised = !effectiveMuted && (isHandRaised || status === 'hand-raised');
-  const clampedLevel = Math.max(0, Math.min(1, audioLevel));
+  const clampedLevel = Math.max(0, Math.min(1, speechKinematics?.rms ?? audioLevel));
+  const lowBand = Math.max(0, Math.min(1, speechKinematics?.lowMid ?? clampedLevel));
+  const highBand = Math.max(0, Math.min(1, speechKinematics?.highFreq ?? clampedLevel));
 
-  // Google Meet 3-bar active voice equalizer heights
-  const eq1 = isSpeaking ? Math.max(4, Math.round(5 + clampedLevel * 11)) : 4;
-  const eq2 = isSpeaking ? Math.max(6, Math.round(7 + clampedLevel * 14)) : 4;
-  const eq3 = isSpeaking ? Math.max(4, Math.round(4 + clampedLevel * 9)) : 4;
+  // Google Meet 3-bar active voice equalizer driven by real multi-band frequency energy
+  const eq1 = isSpeaking ? Math.max(4, Math.round(4 + lowBand * 12)) : 4;
+  const eq2 = isSpeaking ? Math.max(6, Math.round(6 + clampedLevel * 14)) : 4;
+  const eq3 = isSpeaking ? Math.max(4, Math.round(4 + highBand * 11)) : 4;
 
   return (
     <motion.div
@@ -95,7 +101,8 @@ export const MeetingTile: React.FC<MeetingTileProps> = ({
         isThinking={isThinking && !effectiveMuted}
         isHandRaised={hasHandRaised}
         isMuted={effectiveMuted}
-        audioLevel={effectiveMuted ? 0 : audioLevel}
+        audioLevel={effectiveMuted ? 0 : clampedLevel}
+        speechKinematics={effectiveMuted ? null : speechKinematics}
         listenerCue={listenerCue}
         onGeneratePortrait={onGeneratePortrait}
         isGeneratingPortrait={isGeneratingPortrait}
@@ -277,7 +284,9 @@ export const MeetingTile: React.FC<MeetingTileProps> = ({
               <span className="w-1 h-1 rounded-full bg-[#8AB4F8] animate-bounce [animation-delay:120ms]" />
               <span className="w-1 h-1 rounded-full bg-[#8AB4F8] animate-bounce [animation-delay:240ms]" />
             </span>
-            <span className="font-medium whitespace-nowrap">Preparing point...</span>
+            <span className="font-medium truncate max-w-[230px]">
+              {thinkingLabel || 'Preparing point...'}
+            </span>
           </motion.div>
         )}
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { CornerDownRight, ExternalLink } from 'lucide-react';
+import { CornerDownRight, ExternalLink, MonitorUp } from 'lucide-react';
 import { Message, Agent } from '../types';
 import { stripTtsAnnotationsForDisplay } from '../utils/speech';
 import { getUniqueAvatarForAgent, getAgentMonogramProfile } from '../utils/avatars';
@@ -32,6 +32,7 @@ interface DebateMessageItemProps {
   isCurrentlyThinking: boolean;
   isHoveredSequence: boolean;
   onHoverSequence: (sequenceId: string | null) => void;
+  onOpenAttachedAsset?: (assetId: string) => void;
 }
 
 export const DebateMessageItem: React.FC<DebateMessageItemProps> = ({
@@ -42,6 +43,7 @@ export const DebateMessageItem: React.FC<DebateMessageItemProps> = ({
   isCurrentlySpeaking,
   isHoveredSequence,
   onHoverSequence,
+  onOpenAttachedAsset,
 }) => {
   const isUser = message.agentId === 'user';
   const isSystem = message.agentId === 'system';
@@ -156,6 +158,21 @@ export const DebateMessageItem: React.FC<DebateMessageItemProps> = ({
                 <span className="inline-block w-1.5 h-3.5 ml-1 align-middle bg-[#8AB4F8] animate-pulse" />
               )}
             </div>
+
+            {message.attachedAssetId && message.attachedAssetTitle && onOpenAttachedAsset && (
+              <div className="mt-2 pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => onOpenAttachedAsset(message.attachedAssetId!)}
+                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#8AB4F8] hover:underline cursor-pointer"
+                >
+                  <MonitorUp className="w-3 h-3 shrink-0" />
+                  <span className="truncate max-w-[220px]">
+                    Open on stage: {message.attachedAssetTitle}
+                  </span>
+                </button>
+              </div>
+            )}
 
             {message.groundingUrls && message.groundingUrls.length > 0 && (
               <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap gap-1.5">

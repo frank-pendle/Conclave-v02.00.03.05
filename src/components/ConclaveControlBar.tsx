@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Mic,
   MicOff,
@@ -20,11 +20,15 @@ import {
   VolumeX,
   FileCheck2,
   Headphones,
+  Clock,
 } from 'lucide-react';
-import { MeetingViewMode, SidePanelTab } from '../types';
+import { MeetingPhase, MeetingViewMode, SidePanelTab } from '../types';
 
-interface ZoomControlBarProps {
+export interface ConclaveControlBarProps {
   meetingTitle: string;
+  meetingPhase: MeetingPhase;
+  remainingSeconds: number;
+  onExtendTimeMinutes: (mins: number) => void;
   onOpenControlsTab: () => void;
   isMuted: boolean;
   onToggleMute: () => void;
@@ -63,8 +67,37 @@ interface ZoomControlBarProps {
 
 const QUICK_REACTIONS = ['👍', '👏', '💡', '🎯', '🤔', '🔥'];
 
-export const ZoomControlBar: React.FC<ZoomControlBarProps> = ({
+function formatCountdown(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function formatPhaseLabel(phase: MeetingPhase): string {
+  switch (phase) {
+    case 'greetings':
+      return 'Greetings';
+    case 'alignment':
+      return 'Purpose & Pitch';
+    case 'exploration':
+      return 'Discussion';
+    case 'convergence':
+      return 'Convergence';
+    case 'wrap-up':
+      return 'Wrap-Up';
+    case 'adjourned':
+      return 'Adjourned';
+    default:
+      return 'In Call';
+  }
+}
+
+export const ConclaveControlBar: React.FC<ConclaveControlBarProps> = ({
   meetingTitle,
+  meetingPhase,
+  remainingSeconds,
+  onExtendTimeMinutes,
   onOpenControlsTab,
   isMuted,
   onToggleMute,
@@ -100,17 +133,10 @@ export const ZoomControlBar: React.FC<ZoomControlBarProps> = ({
   filesCount,
   unreadChatCount = 0,
 }) => {
-  const [clockText, setClockText] = useState(() =>
-    new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  );
   const [showReactionTray, setShowReactionTray] = useState(false);
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setClockText(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
-    }, 15000);
-    return () => clearInterval(interval);
-  }, []);
+  const isLowTime = remainingSeconds <= 300 && remainingSeconds > 0;
+  const isTimeUp = remainingSeconds <= 0;
 
   return (
     <footer className="relative h-[72px] bg-[#131314] border-t border-white/[0.06] px-4 sm:px-6 flex items-center justify-between gap-4 z-30 shrink-0 select-none">
@@ -133,19 +159,49 @@ export const ZoomControlBar: React.FC<ZoomControlBarProps> = ({
         </div>
       )}
 
-      {/* Left Zone: Google Meet Clock & Meeting Topic */}
-      <div className="hidden lg:flex items-center gap-3 min-w-0 max-w-[280px]">
-        <span className="font-mono tabular-nums text-xs font-medium text-[#E8EAED] whitespace-nowrap shrink-0">
-          {clockText}
+      {/* Left Zone: Conclave 30-Minute Countdown Clock, Phase & Subject */}
+      <div className="hidden lg:flex items-center gap-2.5 min-w-0 max-w-[360px]">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Clock
+            className={`w-3.5 h-3.5 ${
+              isTimeUp ? 'text-[#F28B82]' : isLowTime ? 'text-[#FDD663]' : 'text-[#81C995]'
+            }`}
+          />
+          <span
+            className={`font-mono tabular-nums text-xs font-semibold whitespace-nowrap ${
+              isTimeUp ? 'text-[#F28B82]' : isLowTime ? 'text-[#FDD663]' : 'text-[#E8EAED]'
+            }`}
+            title="Remaining Conclave session duration"
+          >
+            {formatCountdown(remainingSeconds)}
+          </span>
+          <button
+            type="button"
+            onClick={() => onExtendTimeMinutes(5)}
+            className="px-1.5 py-0.5 rounded bg-[#282A2C] hover:bg-[#37393B] text-[10px] font-mono tabular-nums text-[#9AA0A6] hover:text-[#F1F3F4] transition-colors cursor-pointer whitespace-nowrap"
+            title="Add 5 minutes to the Conclave session"
+          >
+            +5m
+          </button>
+        </div>
+
+        <span className="text-white/25 text-xs shrink-0" aria-hidden="true">
+          ·
         </span>
-        <span className="text-white/20 text-sm shrink-0" aria-hidden="true">
-          |
+
+        <span className="text-xs text-[#8AB4F8] font-medium whitespace-nowrap shrink-0">
+          {formatPhaseLabel(meetingPhase)}
         </span>
+
+        <span className="text-white/25 text-xs shrink-0" aria-hidden="true">
+          ·
+        </span>
+
         <button
           type="button"
           onClick={onOpenControlsTab}
-          className="text-xs sm:text-[13px] font-medium text-[#E8EAED] hover:text-[#8AB4F8] truncate transition-colors cursor-pointer text-left"
-          title="Click to edit meeting agenda & AI settings"
+          className="text-xs font-medium text-[#9AA0A6] hover:text-[#F1F3F4] truncate transition-colors cursor-pointer text-left"
+          title="Click to adjust meeting subject, flow, or voice settings"
         >
           {meetingTitle}
         </button>
@@ -184,7 +240,7 @@ export const ZoomControlBar: React.FC<ZoomControlBarProps> = ({
           {isCameraOn ? <Video className="w-5 h-5" /> : <VideoOff className="w-5 h-5" />}
         </button>
 
-        {/* Push-to-Talk Pill (Hold Spacebar) */}
+        {/* Push-to-Talk (Hold Spacebar) */}
         <button
           type="button"
           onMouseDown={(e) => {
@@ -273,7 +329,7 @@ export const ZoomControlBar: React.FC<ZoomControlBarProps> = ({
           <MonitorUp className="w-5 h-5" />
         </button>
 
-        {/* Raise Hand */}
+        {/* Raise Hand (Immediately pauses AI floor so you can speak) */}
         <button
           type="button"
           onClick={onToggleHand}
@@ -282,7 +338,7 @@ export const ZoomControlBar: React.FC<ZoomControlBarProps> = ({
               ? 'bg-[#FDD663] text-[#131314]'
               : 'bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10'
           }`}
-          title={isHandRaised ? 'Lower hand' : 'Raise hand'}
+          title={isHandRaised ? 'Lower hand' : 'Raise hand to pause AI floor and speak'}
         >
           <Hand className="w-5 h-5" />
         </button>
@@ -327,27 +383,27 @@ export const ZoomControlBar: React.FC<ZoomControlBarProps> = ({
           </button>
         )}
 
-        {/* Executive Minutes */}
+        {/* Executive Conclave Minutes */}
         <button
           type="button"
           disabled={!hasMessages || isGeneratingMinutes}
           onClick={onGenerateMinutes}
           className="hidden xl:flex h-11 px-3.5 rounded-full bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10 text-xs font-medium items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
-          title="Generate structured meeting minutes & action items"
+          title="Generate structured Conclave meeting minutes & action items"
         >
           <FileCheck2 className="w-4 h-4 text-[#8AB4F8]" />
           <span>{isGeneratingMinutes ? 'Writing...' : 'Minutes'}</span>
         </button>
 
-        {/* Red Google Meet End / Reset Call Capsule */}
+        {/* Red Google Meet Leave / Return to Conclave Lobby Capsule */}
         <button
           type="button"
           onClick={onEndMeeting}
           className="h-11 px-5 rounded-full bg-[#EA4335] hover:bg-[#d93025] text-white font-semibold text-xs flex items-center gap-2 transition-colors shadow-md cursor-pointer whitespace-nowrap ml-1"
-          title="Reset meeting session"
+          title="End call and return to Conclave Green-Room Lobby"
         >
           <PhoneOff className="w-4 h-4" />
-          <span className="hidden sm:inline">End</span>
+          <span className="hidden sm:inline">Leave</span>
         </button>
       </div>
 
@@ -387,7 +443,7 @@ export const ZoomControlBar: React.FC<ZoomControlBarProps> = ({
           </button>
         </div>
 
-        {/* People / Roster Tab */}
+        {/* People / Conclave Roster Tab */}
         <button
           type="button"
           onClick={() => onToggleSideTab('people')}
@@ -396,7 +452,7 @@ export const ZoomControlBar: React.FC<ZoomControlBarProps> = ({
               ? 'bg-[#8AB4F8]/20 text-[#8AB4F8]'
               : 'text-[#E8EAED] hover:bg-white/[0.08]'
           }`}
-          title="People & Agent Roster"
+          title="People & Conclave Roster"
         >
           <Users className="w-5 h-5" />
           <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#282A2C] border border-white/15 text-[10px] font-mono tabular-nums text-[#E8EAED] flex items-center justify-center">
@@ -449,7 +505,7 @@ export const ZoomControlBar: React.FC<ZoomControlBarProps> = ({
               ? 'bg-[#8AB4F8]/20 text-[#8AB4F8]'
               : 'text-[#E8EAED] hover:bg-white/[0.08]'
           }`}
-          title="Host controls, agenda & AI settings"
+          title="Host controls, flow & voice settings"
         >
           <Sliders className="w-5 h-5" />
         </button>

@@ -1,6 +1,6 @@
 {
   "name": "Conclave",
-  "description": "A collaborative virtual meeting space where specialized AI agents listen, debate, and speak naturally like in a live Zoom meeting.",
+  "description": "Conclave is a lifelike virtual Google Meet workspace where specialized AI teammates assemble around your subject, collaborate on stage, and converse naturally.",
   "requestFramePermissions": [
     "microphone",
     "camera"

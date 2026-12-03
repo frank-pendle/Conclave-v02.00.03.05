@@ -1,7 +1,7 @@
 // Local studio-grade 16:9 webcam portraits generated specifically for Conclave
-// Zero external stock image hosts — resilient local assets + deterministic monogram studio fallbacks
+// Zero external stock image hosts — resilient local assets + bespoke gemini-nano-banana-2.1 portraits + monogram fallbacks
 
-import sarahWebcam from '../assets/images/webcam_sarah_cro_1796304789188.jpg';
+import sallyWebcam from '../assets/images/webcam_sally_cro_1796304789188.jpg';
 import beppoWebcam from '../assets/images/webcam_beppo_ops_1796304792853.jpg';
 import simoneWebcam from '../assets/images/webcam_simone_architect_1796304789332.jpg';
 import miaWebcam from '../assets/images/webcam_mia_marketing_1796304791562.jpg';
@@ -16,9 +16,9 @@ export interface ExecutivePortrait {
 
 export const EXECUTIVE_PORTRAITS: ExecutivePortrait[] = [
   {
-    id: 'sarah-portrait',
-    url: sarahWebcam,
-    label: 'Sarah · VP of Sales',
+    id: 'sally-portrait',
+    url: sallyWebcam,
+    label: 'Sally · VP of Sales',
   },
   {
     id: 'beppo-portrait',
@@ -48,7 +48,7 @@ export const EXECUTIVE_PORTRAITS: ExecutivePortrait[] = [
 ];
 
 export const KNOWN_AGENT_PORTRAITS: Record<string, string> = {
-  'sales-expert': sarahWebcam,
+  'sales-expert': sallyWebcam,
   'tholons-agent': beppoWebcam,
   'deloitte-si': simoneWebcam,
   'marketing-guru': miaWebcam,
@@ -57,19 +57,20 @@ export const KNOWN_AGENT_PORTRAITS: Record<string, string> = {
 };
 
 /**
- * Checks if a stored URL was an old external Unsplash URL so we smoothly upgrade saved roster state to crisp local 16:9 studio portraits.
+ * Checks if a stored URL was an old external URL or renamed asset path so saved roster state upgrades cleanly.
  */
 export function isLegacyExternalAvatar(url?: string): boolean {
   if (!url) return false;
   return (
     url.includes('images.unsplash.com') ||
     url.includes('picsum.photos') ||
-    url.includes('placeholder.com')
+    url.includes('placeholder.com') ||
+    url.includes('webcam_sarah_cro')
   );
 }
 
 /**
- * Computes clean monogram initials and studio accent gradient for camera-off or custom fallback states.
+ * Computes clean monogram initials and studio accent gradient for camera-connecting or camera-off states.
  */
 export function getAgentMonogramProfile(agent: { id: string; name: string; role?: string }): {
   initials: string;
@@ -102,9 +103,8 @@ export function getAgentMonogramProfile(agent: { id: string; name: string; role?
 }
 
 /**
- * Resolves a portrait URL for an agent. Custom agents beyond the 6 local studio portraits
- * either use their bespoke AI-generated data URL / custom portrait, or return undefined so
- * the authentic Google Meet monogram camera tile renders cleanly without duplicate faces.
+ * Resolves a portrait URL for an agent. Custom specialists keep their bespoke AI-generated data:image portrait
+ * (or render a clean Google Meet camera-connecting monogram while their portrait generates, avoiding duplicate faces).
  */
 export function getUniqueAvatarForAgent(
   agent: { id: string; name: string; avatarUrl?: string; isCustom?: boolean },
@@ -112,20 +112,25 @@ export function getUniqueAvatarForAgent(
 ): string | undefined {
   const cleanCurrent = isLegacyExternalAvatar(agent.avatarUrl) ? undefined : agent.avatarUrl;
 
-  // Preserve custom AI-generated data URLs or user portraits directly
   if (cleanCurrent && cleanCurrent.startsWith('data:image/')) {
     return cleanCurrent;
   }
 
-  const otherRosterMembers = roster ? roster.filter(a => a.id !== agent.id) : [];
+  const isCustom = Boolean(agent.isCustom || agent.id.startsWith('custom-'));
+  const otherRosterMembers = roster ? roster.filter((a) => a.id !== agent.id) : [];
   const usedUrls = new Set(
     otherRosterMembers
-      .map(a => (isLegacyExternalAvatar(a.avatarUrl) ? undefined : a.avatarUrl))
+      .map((a) => (isLegacyExternalAvatar(a.avatarUrl) ? undefined : a.avatarUrl))
       .filter(Boolean)
   );
 
   if (cleanCurrent && !usedUrls.has(cleanCurrent)) {
     return cleanCurrent;
+  }
+
+  if (isCustom) {
+    // Custom specialists receive bespoke 16:9 gemini-nano-banana-2.1 portraits rather than reusing core colleague faces
+    return undefined;
   }
 
   const knownUrl = KNOWN_AGENT_PORTRAITS[agent.id];
@@ -134,7 +139,7 @@ export function getUniqueAvatarForAgent(
   }
 
   const lowerName = agent.name.toLowerCase();
-  if (lowerName.includes('sarah') && !usedUrls.has(sarahWebcam)) return sarahWebcam;
+  if (lowerName.includes('sally') && !usedUrls.has(sallyWebcam)) return sallyWebcam;
   if (lowerName.includes('beppo') && !usedUrls.has(beppoWebcam)) return beppoWebcam;
   if (lowerName.includes('simone') && !usedUrls.has(simoneWebcam)) return simoneWebcam;
   if (lowerName.includes('mia') && !usedUrls.has(miaWebcam)) return miaWebcam;
@@ -143,28 +148,36 @@ export function getUniqueAvatarForAgent(
     return rachelWebcam;
   }
 
-  const unused = EXECUTIVE_PORTRAITS.find(p => !usedUrls.has(p.url));
+  const unused = EXECUTIVE_PORTRAITS.find((p) => !usedUrls.has(p.url));
   if (unused) {
     return unused.url;
   }
 
-  // Beyond 6 slots without a generated data:image portrait -> clean Google Meet studio monogram tile
   return undefined;
 }
 
 /**
- * Upgrades legacy external URLs and guarantees zero duplicate faces across the roster.
+ * Upgrades legacy URLs and guarantees zero duplicate faces across the Conclave roster.
  */
 export function ensureUniqueAvatars<
   T extends { id: string; name: string; avatarUrl?: string; isCustom?: boolean }
 >(agents: T[]): T[] {
   const seenUrls = new Set<string>();
 
-  return agents.map(agent => {
+  return agents.map((agent) => {
     let url = isLegacyExternalAvatar(agent.avatarUrl) ? undefined : agent.avatarUrl;
+    const isCustom = Boolean(agent.isCustom || agent.id.startsWith('custom-'));
 
     if (url && url.startsWith('data:image/')) {
       return { ...agent, avatarUrl: url };
+    }
+
+    if (isCustom) {
+      if (url && !seenUrls.has(url)) {
+        seenUrls.add(url);
+        return { ...agent, avatarUrl: url };
+      }
+      return { ...agent, avatarUrl: undefined };
     }
 
     if (!url && KNOWN_AGENT_PORTRAITS[agent.id] && !seenUrls.has(KNOWN_AGENT_PORTRAITS[agent.id])) {
@@ -176,7 +189,7 @@ export function ensureUniqueAvatars<
     }
 
     if (!url) {
-      const unused = EXECUTIVE_PORTRAITS.find(p => !seenUrls.has(p.url));
+      const unused = EXECUTIVE_PORTRAITS.find((p) => !seenUrls.has(p.url));
       if (unused) {
         url = unused.url;
       }

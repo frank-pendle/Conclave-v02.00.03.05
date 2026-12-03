@@ -12,7 +12,7 @@ export const DEFAULT_MOOD: AgentMood = {
 export const INITIAL_AGENTS: Agent[] = [
   {
     id: 'sales-expert',
-    name: 'Sarah Chen',
+    name: 'Sally Chen',
     role: 'VP of Sales',
     description:
       'Revenue-focused commercial leader who brings live enterprise pipeline realities, customer objections, and speed-to-market urgency.',
@@ -21,7 +21,7 @@ export const INITIAL_AGENTS: Agent[] = [
     bgColor: 'bg-emerald-500/15',
     voice: 'Kore',
     voiceStyle:
-      'Warm, confident, fast-paced female commercial VP speaking naturally in a live team video meeting with crisp energy',
+      'Warm, confident, fast-paced female commercial VP speaking naturally in a live Conclave Google Meet call with crisp energy',
     avatarUrl: KNOWN_AGENT_PORTRAITS['sales-expert'],
     mood: {
       temperament: 72,
