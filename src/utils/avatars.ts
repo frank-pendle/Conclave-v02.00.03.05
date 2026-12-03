@@ -1,5 +1,12 @@
-// Curated library of 100% unique, high-resolution executive portraits
-// Every photo ID in this registry is verified to be completely distinct.
+// Local studio-grade 16:9 webcam portraits generated specifically for Conclave
+// Zero external stock image hosts — resilient local assets + deterministic monogram studio fallbacks
+
+import sarahWebcam from '../assets/images/webcam_sarah_cro_1796304789188.jpg';
+import beppoWebcam from '../assets/images/webcam_beppo_ops_1796304792853.jpg';
+import simoneWebcam from '../assets/images/webcam_simone_architect_1796304789332.jpg';
+import miaWebcam from '../assets/images/webcam_mia_marketing_1796304791562.jpg';
+import linusWebcam from '../assets/images/webcam_linus_cto_1796304794112.jpg';
+import rachelWebcam from '../assets/images/webcam_rachel_cfo_1796304793815.jpg';
 
 export interface ExecutivePortrait {
   id: string;
@@ -10,169 +17,178 @@ export interface ExecutivePortrait {
 export const EXECUTIVE_PORTRAITS: ExecutivePortrait[] = [
   {
     id: 'sarah-portrait',
-    url: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=800&q=80',
-    label: 'Sarah (Sales VP / CRO)'
+    url: sarahWebcam,
+    label: 'Sarah · VP of Sales',
   },
   {
     id: 'beppo-portrait',
-    url: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=800&q=80',
-    label: 'Beppo (BPO & Operations)'
+    url: beppoWebcam,
+    label: 'Beppo · Global Operations',
   },
   {
     id: 'simone-portrait',
-    url: 'https://images.unsplash.com/photo-1573497019236-17f8177b81e8?auto=format&fit=crop&w=800&q=80',
-    label: 'Simone (Systems Integrator)'
+    url: simoneWebcam,
+    label: 'Simone · Systems Architect',
   },
   {
     id: 'mia-portrait',
-    url: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=800&q=80',
-    label: 'Mia (Brand & Marketing)'
+    url: miaWebcam,
+    label: 'Mia · VP of Brand & Growth',
   },
   {
     id: 'linus-portrait',
-    url: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=800&q=80',
-    label: 'Linus (Engineering / Tech Lead)'
+    url: linusWebcam,
+    label: 'Linus · Principal Engineer',
   },
   {
     id: 'rachel-portrait',
-    url: 'https://images.unsplash.com/photo-1573497019418-b400bb3ab074?auto=format&fit=crop&w=800&q=80',
-    label: 'Rachel (Finance / CFO)'
+    url: rachelWebcam,
+    label: 'Rachel · Chief Financial Officer',
   },
-  {
-    id: 'marcus-portrait',
-    url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=800&q=80',
-    label: 'Marcus (Legal / General Counsel)'
-  },
-  {
-    id: 'david-portrait',
-    url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=800&q=80',
-    label: 'David (Product / CPO)'
-  },
-  {
-    id: 'elena-portrait',
-    url: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=800&q=80',
-    label: 'Elena (Security & Compliance / CISO)'
-  },
-  {
-    id: 'carlos-portrait',
-    url: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=800&q=80',
-    label: 'Carlos (Global Strategy & M&A)'
-  },
-  {
-    id: 'priya-portrait',
-    url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=800&q=80',
-    label: 'Priya (People & Org Strategy)'
-  },
-  {
-    id: 'robert-portrait',
-    url: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=800&q=80',
-    label: 'Robert (Audit & Governance)'
-  }
 ];
 
-// Direct mapping for known base agents
 export const KNOWN_AGENT_PORTRAITS: Record<string, string> = {
-  'sales-expert': EXECUTIVE_PORTRAITS[0].url,   // Sarah
-  'tholons-agent': EXECUTIVE_PORTRAITS[1].url,  // Beppo
-  'deloitte-si': EXECUTIVE_PORTRAITS[2].url,    // Simone
-  'marketing-guru': EXECUTIVE_PORTRAITS[3].url, // Mia
-  'tech-lead': EXECUTIVE_PORTRAITS[4].url,      // Linus
-  'cfo-agent': EXECUTIVE_PORTRAITS[5].url,      // Rachel
-  'legal-counsel': EXECUTIVE_PORTRAITS[6].url,  // Marcus
-  'product-lead': EXECUTIVE_PORTRAITS[7].url,   // David
+  'sales-expert': sarahWebcam,
+  'tholons-agent': beppoWebcam,
+  'deloitte-si': simoneWebcam,
+  'marketing-guru': miaWebcam,
+  'tech-lead': linusWebcam,
+  'cfo-agent': rachelWebcam,
 };
 
 /**
- * Resolves a unique portrait avatar for any agent, ensuring zero duplication
- * across the entire meeting roster.
+ * Checks if a stored URL was an old external Unsplash URL so we smoothly upgrade saved roster state to crisp local 16:9 studio portraits.
  */
-export function getUniqueAvatarForAgent(
-  agent: { id: string; name: string; avatarUrl?: string },
-  roster?: { id: string; avatarUrl?: string }[]
-): string {
-  // If agent has a known direct mapping and no other agent in the roster is using it:
-  const knownUrl = KNOWN_AGENT_PORTRAITS[agent.id];
-  const otherRosterMembers = roster ? roster.filter(a => a.id !== agent.id) : [];
-  const usedUrls = new Set(otherRosterMembers.map(a => a.avatarUrl).filter(Boolean));
-
-  // Check by agent name keywords
-  const lowerName = agent.name.toLowerCase();
-  let candidateUrl = agent.avatarUrl;
-
-  if (!candidateUrl) {
-    if (knownUrl) {
-      candidateUrl = knownUrl;
-    } else if (lowerName.includes('sarah')) {
-      candidateUrl = EXECUTIVE_PORTRAITS[0].url;
-    } else if (lowerName.includes('beppo')) {
-      candidateUrl = EXECUTIVE_PORTRAITS[1].url;
-    } else if (lowerName.includes('simone')) {
-      candidateUrl = EXECUTIVE_PORTRAITS[2].url;
-    } else if (lowerName.includes('mia')) {
-      candidateUrl = EXECUTIVE_PORTRAITS[3].url;
-    } else if (lowerName.includes('linus')) {
-      candidateUrl = EXECUTIVE_PORTRAITS[4].url;
-    } else if (lowerName.includes('rachel') || lowerName.includes('cfo') || lowerName.includes('finance')) {
-      candidateUrl = EXECUTIVE_PORTRAITS[5].url;
-    } else if (lowerName.includes('marcus') || lowerName.includes('legal') || lowerName.includes('counsel')) {
-      candidateUrl = EXECUTIVE_PORTRAITS[6].url;
-    } else if (lowerName.includes('david') || lowerName.includes('product')) {
-      candidateUrl = EXECUTIVE_PORTRAITS[7].url;
-    } else if (lowerName.includes('elena') || lowerName.includes('security') || lowerName.includes('ciso')) {
-      candidateUrl = EXECUTIVE_PORTRAITS[8].url;
-    } else if (lowerName.includes('carlos') || lowerName.includes('strategy')) {
-      candidateUrl = EXECUTIVE_PORTRAITS[9].url;
-    }
-  }
-
-  // If candidateUrl is already used by another agent in the roster, find the first unused portrait
-  if (!candidateUrl || usedUrls.has(candidateUrl)) {
-    const unused = EXECUTIVE_PORTRAITS.find(p => !usedUrls.has(p.url));
-    if (unused) {
-      return unused.url;
-    }
-    // Fallback: deterministic hash from agent id
-    let hash = 0;
-    for (let i = 0; i < agent.id.length; i++) {
-      hash = (hash * 31 + agent.id.charCodeAt(i)) & 0xffffffff;
-    }
-    const idx = Math.abs(hash) % EXECUTIVE_PORTRAITS.length;
-    return EXECUTIVE_PORTRAITS[idx].url;
-  }
-
-  return candidateUrl;
+export function isLegacyExternalAvatar(url?: string): boolean {
+  if (!url) return false;
+  return (
+    url.includes('images.unsplash.com') ||
+    url.includes('picsum.photos') ||
+    url.includes('placeholder.com')
+  );
 }
 
 /**
- * Guarantees every agent in a list has a completely unique avatar URL.
+ * Computes clean monogram initials and studio accent gradient for camera-off or custom fallback states.
  */
-export function ensureUniqueAvatars<T extends { id: string; name: string; avatarUrl?: string }>(
-  agents: T[]
-): T[] {
+export function getAgentMonogramProfile(agent: { id: string; name: string; role?: string }): {
+  initials: string;
+  gradientClass: string;
+  accentHex: string;
+} {
+  const cleanName = (agent.name || 'Team Member').replace(/\(.*?\)/g, '').trim();
+  const parts = cleanName.split(/\s+/).filter(Boolean);
+  const initials =
+    parts.length >= 2
+      ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+      : (parts[0]?.slice(0, 2) || 'TM').toUpperCase();
+
+  const palettes = [
+    { gradientClass: 'from-[#1a3a5c] via-[#162a45] to-[#131314]', accentHex: '#8AB4F8' },
+    { gradientClass: 'from-[#173d2e] via-[#132d22] to-[#131314]', accentHex: '#81C995' },
+    { gradientClass: 'from-[#422c18] via-[#2d1f12] to-[#131314]', accentHex: '#FDD663' },
+    { gradientClass: 'from-[#3b2038] via-[#271625] to-[#131314]', accentHex: '#F28B82' },
+    { gradientClass: 'from-[#1d3540] via-[#15252d] to-[#131314]', accentHex: '#78D9EC' },
+    { gradientClass: 'from-[#2d2647] via-[#1e1a30] to-[#131314]', accentHex: '#C58AF9' },
+  ];
+
+  let hash = 0;
+  const key = `${agent.id}-${agent.name}`;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) & 0xffffffff;
+  }
+  const selected = palettes[Math.abs(hash) % palettes.length];
+  return { initials, ...selected };
+}
+
+/**
+ * Resolves a portrait URL for an agent. Custom agents beyond the 6 local studio portraits
+ * either use their bespoke AI-generated data URL / custom portrait, or return undefined so
+ * the authentic Google Meet monogram camera tile renders cleanly without duplicate faces.
+ */
+export function getUniqueAvatarForAgent(
+  agent: { id: string; name: string; avatarUrl?: string; isCustom?: boolean },
+  roster?: { id: string; avatarUrl?: string }[]
+): string | undefined {
+  const cleanCurrent = isLegacyExternalAvatar(agent.avatarUrl) ? undefined : agent.avatarUrl;
+
+  // Preserve custom AI-generated data URLs or user portraits directly
+  if (cleanCurrent && cleanCurrent.startsWith('data:image/')) {
+    return cleanCurrent;
+  }
+
+  const otherRosterMembers = roster ? roster.filter(a => a.id !== agent.id) : [];
+  const usedUrls = new Set(
+    otherRosterMembers
+      .map(a => (isLegacyExternalAvatar(a.avatarUrl) ? undefined : a.avatarUrl))
+      .filter(Boolean)
+  );
+
+  if (cleanCurrent && !usedUrls.has(cleanCurrent)) {
+    return cleanCurrent;
+  }
+
+  const knownUrl = KNOWN_AGENT_PORTRAITS[agent.id];
+  if (knownUrl && !usedUrls.has(knownUrl)) {
+    return knownUrl;
+  }
+
+  const lowerName = agent.name.toLowerCase();
+  if (lowerName.includes('sarah') && !usedUrls.has(sarahWebcam)) return sarahWebcam;
+  if (lowerName.includes('beppo') && !usedUrls.has(beppoWebcam)) return beppoWebcam;
+  if (lowerName.includes('simone') && !usedUrls.has(simoneWebcam)) return simoneWebcam;
+  if (lowerName.includes('mia') && !usedUrls.has(miaWebcam)) return miaWebcam;
+  if (lowerName.includes('linus') && !usedUrls.has(linusWebcam)) return linusWebcam;
+  if ((lowerName.includes('rachel') || lowerName.includes('cfo')) && !usedUrls.has(rachelWebcam)) {
+    return rachelWebcam;
+  }
+
+  const unused = EXECUTIVE_PORTRAITS.find(p => !usedUrls.has(p.url));
+  if (unused) {
+    return unused.url;
+  }
+
+  // Beyond 6 slots without a generated data:image portrait -> clean Google Meet studio monogram tile
+  return undefined;
+}
+
+/**
+ * Upgrades legacy external URLs and guarantees zero duplicate faces across the roster.
+ */
+export function ensureUniqueAvatars<
+  T extends { id: string; name: string; avatarUrl?: string; isCustom?: boolean }
+>(agents: T[]): T[] {
   const seenUrls = new Set<string>();
-  
-  return agents.map((agent, index) => {
-    let url = agent.avatarUrl;
-    
-    // Check known portrait first if not yet taken
+
+  return agents.map(agent => {
+    let url = isLegacyExternalAvatar(agent.avatarUrl) ? undefined : agent.avatarUrl;
+
+    if (url && url.startsWith('data:image/')) {
+      return { ...agent, avatarUrl: url };
+    }
+
     if (!url && KNOWN_AGENT_PORTRAITS[agent.id] && !seenUrls.has(KNOWN_AGENT_PORTRAITS[agent.id])) {
       url = KNOWN_AGENT_PORTRAITS[agent.id];
     }
 
-    // If still missing or duplicate, assign an unused portrait
-    if (!url || seenUrls.has(url)) {
+    if (url && seenUrls.has(url)) {
+      url = undefined;
+    }
+
+    if (!url) {
       const unused = EXECUTIVE_PORTRAITS.find(p => !seenUrls.has(p.url));
       if (unused) {
         url = unused.url;
-      } else {
-        url = EXECUTIVE_PORTRAITS[index % EXECUTIVE_PORTRAITS.length].url;
       }
     }
 
-    seenUrls.add(url);
+    if (url) {
+      seenUrls.add(url);
+    }
+
     return {
       ...agent,
-      avatarUrl: url
+      avatarUrl: url,
     };
   });
 }

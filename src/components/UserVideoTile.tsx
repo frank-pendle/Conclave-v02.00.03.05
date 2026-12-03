@@ -1,6 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Mic, MicOff, Video, VideoOff, Hand, Radio, ShieldCheck } from 'lucide-react';
+import { Mic, MicOff, Hand, Radio } from 'lucide-react';
 
 interface UserVideoTileProps {
   isMuted: boolean;
@@ -11,7 +11,8 @@ interface UserVideoTileProps {
   liveTranscript?: string;
   userName?: string;
   isPushToTalkActive?: boolean;
-  isEchoShieldActive?: boolean;
+  compact?: boolean;
+  onToggleMute?: () => void;
 }
 
 export const UserVideoTile: React.FC<UserVideoTileProps> = ({
@@ -21,9 +22,10 @@ export const UserVideoTile: React.FC<UserVideoTileProps> = ({
   isUserSpeaking,
   audioLevel,
   liveTranscript,
-  userName = 'You (Host)',
+  userName = 'You',
   isPushToTalkActive = false,
-  isEchoShieldActive = false,
+  compact = false,
+  onToggleMute,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -31,7 +33,7 @@ export const UserVideoTile: React.FC<UserVideoTileProps> = ({
     let stream: MediaStream | null = null;
     if (isCameraOn) {
       navigator.mediaDevices
-        ?.getUserMedia({ video: true })
+        ?.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } })
         .then((s) => {
           stream = s;
           if (videoRef.current) {
@@ -41,12 +43,10 @@ export const UserVideoTile: React.FC<UserVideoTileProps> = ({
         .catch((err) => {
           console.warn('Camera permission denied or unavailable:', err);
         });
-    } else {
-      if (videoRef.current && videoRef.current.srcObject) {
-        const s = videoRef.current.srcObject as MediaStream;
-        s.getTracks().forEach((t) => t.stop());
-        videoRef.current.srcObject = null;
-      }
+    } else if (videoRef.current && videoRef.current.srcObject) {
+      const s = videoRef.current.srcObject as MediaStream;
+      s.getTracks().forEach((t) => t.stop());
+      videoRef.current.srcObject = null;
     }
 
     return () => {
@@ -56,58 +56,33 @@ export const UserVideoTile: React.FC<UserVideoTileProps> = ({
     };
   }, [isCameraOn]);
 
+  const initials = userName
+    .replace(/\(.*?\)/g, '')
+    .trim()
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase() || 'YO';
+
+  const clamped = Math.max(0, Math.min(1, audioLevel));
+
   return (
     <motion.div
       layout
-      initial={{ opacity: 0, scale: 0.9 }}
+      initial={{ opacity: 0, scale: 0.96 }}
       animate={{ opacity: 1, scale: 1 }}
-      className={`relative group rounded-2xl overflow-hidden bg-slate-950 border-2 transition-all duration-300 shadow-md aspect-[3/4] flex flex-col justify-between p-2.5 sm:p-3 select-none ${
-        isUserSpeaking
-          ? 'border-emerald-500 ring-4 ring-emerald-500/25 shadow-emerald-500/15 shadow-xl'
-          : 'border-slate-800 shadow-slate-950/50'
+      transition={{ duration: 0.18 }}
+      className={`relative group rounded-2xl overflow-hidden bg-[#1E1F20] transition-shadow duration-150 select-none w-full h-full min-h-0 aspect-video ${
+        isUserSpeaking || isPushToTalkActive
+          ? 'ring-[2.5px] ring-[#8AB4F8] shadow-[0_8px_30px_rgba(138,180,248,0.18)]'
+          : isHandRaised
+          ? 'ring-2 ring-[#FDD663]'
+          : 'border border-white/[0.08] hover:border-white/[0.16]'
       }`}
     >
-      {/* Top badges */}
-      <div className="flex items-center justify-between z-20 gap-1.5 h-6 mb-1.5 shrink-0">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[9px] sm:text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-indigo-600/90 text-white backdrop-blur-sm border border-indigo-400/20">
-            Host
-          </span>
-          {isPushToTalkActive && (
-            <span className="flex items-center gap-1 text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded bg-amber-400 text-slate-950 shadow-md shadow-amber-400/30 animate-pulse">
-              <Radio className="w-2.5 h-2.5 animate-spin" /> PTT
-            </span>
-          )}
-          {isHandRaised && !isPushToTalkActive && (
-            <span className="flex items-center gap-1 text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500 text-slate-950 animate-bounce">
-              <Hand className="w-2.5 h-2.5" /> Hand Raised
-            </span>
-          )}
-          {isEchoShieldActive && !isMuted && !isUserSpeaking && (
-            <span
-              className="flex items-center gap-1 text-[9px] font-semibold px-2 py-0.5 rounded bg-emerald-950/85 text-emerald-300 border border-emerald-500/30"
-              title="Acoustic Echo Shield active: microphone isolates and ignores agent speech from speakers"
-            >
-              <ShieldCheck className="w-2.5 h-2.5 text-emerald-400" />
-              <span className="hidden sm:inline">Echo Shield</span>
-            </span>
-          )}
-        </div>
-
-        {isUserSpeaking && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-bold text-[9px] uppercase tracking-wider shadow-md"
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-slate-950 animate-ping" />
-            Speaking
-          </motion.div>
-        )}
-      </div>
-
-      {/* Center Camera Feed or Avatar */}
-      <div className="relative flex-1 w-full rounded-xl overflow-hidden bg-slate-900 border border-white/5 flex items-center justify-center shadow-inner">
+      {/* Camera Feed or Google Meet Monogram */}
+      <div className="relative w-full h-full flex items-center justify-center overflow-hidden bg-[#1E1F20]">
         {isCameraOn ? (
           <video
             ref={videoRef}
@@ -117,66 +92,107 @@ export const UserVideoTile: React.FC<UserVideoTileProps> = ({
             className="w-full h-full object-cover -scale-x-100"
           />
         ) : (
-          <div className="relative flex flex-col items-center justify-center w-full h-full bg-gradient-to-b from-indigo-950/40 via-slate-900 to-slate-950">
-            {/* Live Audio Level Rings */}
-            {!isMuted && audioLevel > 0.05 && (
-              <motion.div
-                animate={{
-                  scale: 1 + audioLevel * 0.4,
-                  opacity: 0.3 + audioLevel * 0.4,
-                }}
-                className="absolute w-24 h-24 rounded-full bg-emerald-500/25 blur-md pointer-events-none"
-              />
+          <div className="relative flex flex-col items-center justify-center w-full h-full bg-gradient-to-br from-[#202938] via-[#1B1F26] to-[#161719]">
+            {!isMuted && clamped > 0.04 && (
+              <>
+                <motion.div
+                  animate={{
+                    scale: 1 + clamped * 0.75,
+                    opacity: 0.16 + clamped * 0.35,
+                  }}
+                  transition={{ duration: 0.08 }}
+                  className="absolute w-24 h-24 rounded-full bg-[#8AB4F8] pointer-events-none"
+                />
+                <motion.div
+                  animate={{
+                    scale: 1 + clamped * 0.4,
+                    opacity: 0.22 + clamped * 0.4,
+                  }}
+                  transition={{ duration: 0.08 }}
+                  className="absolute w-20 h-20 rounded-full bg-[#8AB4F8] pointer-events-none"
+                />
+              </>
             )}
 
-            <div
-              className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gradient-to-tr from-indigo-700 to-violet-500 flex items-center justify-center text-white text-xl sm:text-2xl font-bold shadow-lg ring-4 transition-all duration-200 ${
-                !isMuted && audioLevel > 0.08 ? 'ring-emerald-400 scale-105 shadow-emerald-500/20' : 'ring-white/10'
-              }`}
-            >
-              HOST
+            <div className="relative z-10 w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#8AB4F8]/20 border border-[#8AB4F8]/35 flex items-center justify-center text-white text-xl sm:text-2xl font-semibold shadow-lg">
+              {initials}
             </div>
           </div>
         )}
 
-        {/* Real-time speech transcript overlay on user's tile */}
-        {liveTranscript && (
-          <div className="absolute bottom-2 inset-x-2 z-20 bg-black/80 backdrop-blur-md p-2 rounded-lg border border-white/15 text-[11px] text-white max-h-16 overflow-y-auto shadow-xl">
-            <span className="text-emerald-400 font-semibold mr-1">Live:</span>
-            {liveTranscript}
-          </div>
-        )}
-
-        {/* Studio Vignette */}
-        <div className="absolute inset-0 pointer-events-none ring-1 ring-inset ring-white/10 shadow-[inset_0_0_35px_rgba(0,0,0,0.6)]" />
+        {/* Measured Bottom Contrast Scrim */}
+        <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/35 to-transparent pointer-events-none" />
       </div>
 
-      {/* Bottom Namebar */}
-      <div className="flex items-center justify-between z-20 pt-1.5 mt-1 border-t border-white/5 gap-1.5 h-8 shrink-0">
-        <div className="flex items-center gap-1.5 bg-black/60 px-2 py-1 rounded-md backdrop-blur-md border border-white/5 min-w-0 flex-1">
-          <div className={`p-0.5 rounded-full shrink-0 ${isMuted ? 'text-red-400 bg-red-950/80' : 'text-emerald-400 bg-emerald-950/80'}`}>
-            {isMuted ? <MicOff className="w-3 h-3" /> : <Mic className="w-3 h-3 animate-pulse" />}
-          </div>
-          <span className="font-semibold text-xs text-slate-100 truncate">{userName}</span>
-        </div>
-
-        {/* Live Audio Level Meter */}
-        {!isMuted && (
-          <div className="flex items-center gap-0.5 bg-black/60 px-2 py-1 rounded-md backdrop-blur-md border border-white/5 shrink-0">
-            <span
-              className="w-1 bg-emerald-400 rounded-full transition-all duration-75"
-              style={{ height: `${Math.max(4, audioLevel * 14)}px` }}
-            />
-            <span
-              className="w-1 bg-emerald-400 rounded-full transition-all duration-75"
-              style={{ height: `${Math.max(4, audioLevel * 18)}px` }}
-            />
-            <span
-              className="w-1 bg-emerald-400 rounded-full transition-all duration-75"
-              style={{ height: `${Math.max(4, audioLevel * 10)}px` }}
-            />
+      {/* Top Right Mic / Equalizer Indicator */}
+      <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
+        {isHandRaised && (
+          <div className="w-7 h-7 rounded-full bg-[#FDD663] text-[#131314] flex items-center justify-center shadow-md">
+            <Hand className="w-3.5 h-3.5 fill-current" />
           </div>
         )}
+        {isPushToTalkActive && (
+          <div className="px-2.5 py-1 rounded-full bg-[#8AB4F8] text-[#131314] text-[11px] font-semibold flex items-center gap-1 shadow-md">
+            <Radio className="w-3 h-3" />
+            <span>PTT</span>
+          </div>
+        )}
+        {isMuted ? (
+          <button
+            type="button"
+            onClick={onToggleMute}
+            className="w-7 h-7 rounded-full bg-[#131314]/80 hover:bg-[#F28B82]/25 text-[#F28B82] border border-white/10 flex items-center justify-center transition-colors cursor-pointer"
+            title="Unmute microphone"
+          >
+            <MicOff className="w-3.5 h-3.5" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onToggleMute}
+            className="w-7 h-7 rounded-full bg-[#8AB4F8] text-[#131314] flex items-center justify-center gap-[2px] shadow-md cursor-pointer"
+            title="Mute microphone"
+          >
+            <span
+              className="w-[2.5px] rounded-full bg-[#131314] transition-all duration-75"
+              style={{ height: `${Math.max(4, Math.round(4 + clamped * 11))}px` }}
+            />
+            <span
+              className="w-[2.5px] rounded-full bg-[#131314] transition-all duration-75"
+              style={{ height: `${Math.max(5, Math.round(5 + clamped * 14))}px` }}
+            />
+            <span
+              className="w-[2.5px] rounded-full bg-[#131314] transition-all duration-75"
+              style={{ height: `${Math.max(4, Math.round(4 + clamped * 9))}px` }}
+            />
+          </button>
+        )}
+      </div>
+
+      {/* Live Speech Preview */}
+      {liveTranscript && (
+        <div className="absolute bottom-10 left-3 right-3 z-20 bg-[#131314]/88 backdrop-blur-md px-3 py-1.5 rounded-xl border border-[#8AB4F8]/30 text-xs text-[#F1F3F4] line-clamp-2 shadow-lg">
+          {liveTranscript}
+        </div>
+      )}
+
+      {/* Clean Unboxed Lower-Third Nameplate */}
+      <div className="absolute bottom-2.5 left-3 right-3 z-20 flex items-center justify-between pointer-events-none">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-xs sm:text-[13px] font-medium text-[#F1F3F4] truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+            {userName}
+          </span>
+          {!compact && (
+            <>
+              <span className="text-white/40 text-xs" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-[11px] sm:text-xs text-[#9AA0A6] truncate">
+                Host
+              </span>
+            </>
+          )}
+        </div>
       </div>
     </motion.div>
   );

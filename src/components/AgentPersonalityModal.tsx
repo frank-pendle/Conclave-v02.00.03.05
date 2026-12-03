@@ -107,11 +107,12 @@ const PERSONALITY_PRESETS: PersonalityPreset[] = [
 ];
 
 const VOICES = [
-  { id: 'Kore', label: 'Kore', desc: 'Warm & Professional (Female)' },
-  { id: 'Fenrir', label: 'Fenrir', desc: 'Authoritative & Deep (Male)' },
-  { id: 'Charon', label: 'Charon', desc: 'Calm & Measured (Male)' },
-  { id: 'Aoede', label: 'Aoede', desc: 'Energetic & Crisp (Female)' },
-  { id: 'Puck', label: 'Puck', desc: 'Dynamic & Expressive (Male)' }
+  { id: 'Kore', label: 'Kore', desc: 'Warm & Confident (Female)' },
+  { id: 'Fenrir', label: 'Fenrir', desc: 'Authoritative & Grounded (Male)' },
+  { id: 'Aoede', label: 'Aoede', desc: 'Composed & Articulate (Female)' },
+  { id: 'Zephyr', label: 'Zephyr', desc: 'Bright & Expressive (Female)' },
+  { id: 'Puck', label: 'Puck', desc: 'Candid & Crisp (Male)' },
+  { id: 'Charon', label: 'Charon', desc: 'Measured & Analytical (Neutral/Male)' }
 ];
 
 export const AgentPersonalityModal: React.FC<AgentPersonalityModalProps> = ({

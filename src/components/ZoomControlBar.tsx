@@ -1,28 +1,31 @@
-import React from 'react';
-import { 
-  Mic, 
-  MicOff, 
-  Video, 
-  VideoOff, 
-  Hand, 
-  Subtitles, 
-  LayoutGrid, 
-  Maximize2, 
-  CircleDot, 
-  PhoneOff, 
-  FileCheck2,
+import React, { useState, useEffect } from 'react';
+import {
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  Hand,
+  Subtitles,
+  LayoutGrid,
+  Maximize2,
+  MonitorUp,
+  PhoneOff,
+  Smile,
+  Users,
+  MessageSquare,
+  FolderOpen,
+  Sliders,
+  Radio,
   Volume2,
   VolumeX,
-  Radio,
-  Sliders,
-  Key,
-  Zap,
-  Cpu,
-  MessageSquare
+  FileCheck2,
+  Headphones,
 } from 'lucide-react';
-import { MeetingViewMode } from '../types';
+import { MeetingViewMode, SidePanelTab } from '../types';
 
 interface ZoomControlBarProps {
+  meetingTitle: string;
+  onOpenControlsTab: () => void;
   isMuted: boolean;
   onToggleMute: () => void;
   isPushToTalkActive: boolean;
@@ -41,24 +44,28 @@ interface ZoomControlBarProps {
   onToggleAutoListen: () => void;
   ttsEnabled: boolean;
   onToggleTTS: () => void;
-  speechEngine?: 'cloud' | 'browser';
-  onToggleSpeechEngine?: () => void;
-  splitThoughtStrategy?: 'wait-for-others' | 'multi-response';
-  onToggleSplitThoughtStrategy?: () => void;
+  onSendReaction: (emoji: string) => void;
+  onTogglePresent: () => void;
+  isPresenting: boolean;
   onEndMeeting: () => void;
   onGenerateMinutes: () => void;
   hasMessages: boolean;
   isGeneratingMinutes?: boolean;
-  onOpenPersonalities?: () => void;
-  onOpenApiKeyModal?: () => void;
-  hasQuotaWarning?: boolean;
   areAllAiMuted?: boolean;
   mutedAiCount?: number;
   totalAiCount?: number;
   onToggleMuteAllAi?: () => void;
+  activeSideTab: SidePanelTab;
+  onToggleSideTab: (tab: Exclude<SidePanelTab, null>) => void;
+  filesCount: number;
+  unreadChatCount?: number;
 }
 
+const QUICK_REACTIONS = ['👍', '👏', '💡', '🎯', '🤔', '🔥'];
+
 export const ZoomControlBar: React.FC<ZoomControlBarProps> = ({
+  meetingTitle,
+  onOpenControlsTab,
   isMuted,
   onToggleMute,
   isPushToTalkActive,
@@ -77,326 +84,376 @@ export const ZoomControlBar: React.FC<ZoomControlBarProps> = ({
   onToggleAutoListen,
   ttsEnabled,
   onToggleTTS,
-  speechEngine = 'cloud',
-  onToggleSpeechEngine,
-  splitThoughtStrategy = 'wait-for-others',
-  onToggleSplitThoughtStrategy,
+  onSendReaction,
+  onTogglePresent,
+  isPresenting,
   onEndMeeting,
   onGenerateMinutes,
   hasMessages,
-  isGeneratingMinutes,
-  onOpenPersonalities,
-  onOpenApiKeyModal,
-  hasQuotaWarning = false,
+  isGeneratingMinutes = false,
   areAllAiMuted = false,
   mutedAiCount = 0,
   totalAiCount = 0,
   onToggleMuteAllAi,
+  activeSideTab,
+  onToggleSideTab,
+  filesCount,
+  unreadChatCount = 0,
 }) => {
+  const [clockText, setClockText] = useState(() =>
+    new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  );
+  const [showReactionTray, setShowReactionTray] = useState(false);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setClockText(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+    }, 15000);
+    return () => clearInterval(interval);
+  }, []);
+
   return (
-    <div className="bg-slate-950/95 border-t border-white/10 px-4 py-2.5 flex items-center justify-between shadow-2xl backdrop-blur-md z-30">
-      
-      {/* Left controls: Audio & Video */}
-      <div className="flex items-center gap-1.5 sm:gap-2.5">
-        {/* Mic toggle */}
-        <button
-          onClick={onToggleMute}
-          className={`flex flex-col items-center justify-center p-2 rounded-xl transition-all min-w-[54px] ${
-            isMuted
-              ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30 border border-red-500/30'
-              : 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 border border-emerald-500/30'
-          }`}
-          title={isMuted ? 'Unmute microphone permanently' : 'Mute microphone'}
-        >
-          <div className="relative">
-            {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5 animate-pulse" />}
-            {!isMuted && audioLevel > 0.1 && (
-              <span
-                className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"
-              />
-            )}
-          </div>
-          <span className="text-[10px] font-semibold tracking-tight mt-1">
-            {isMuted ? 'Unmute' : 'Mute'}
-          </span>
-        </button>
+    <footer className="relative h-[72px] bg-[#131314] border-t border-white/[0.06] px-4 sm:px-6 flex items-center justify-between gap-4 z-30 shrink-0 select-none">
+      {/* Floating Emoji Reaction Picker */}
+      {showReactionTray && (
+        <div className="absolute bottom-[78px] left-1/2 -translate-x-1/2 bg-[#282A2C] border border-white/12 rounded-full px-3 py-1.5 flex items-center gap-1.5 shadow-2xl z-40">
+          {QUICK_REACTIONS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              onClick={() => {
+                onSendReaction(emoji);
+              }}
+              className="w-9 h-9 rounded-full hover:bg-white/12 flex items-center justify-center text-lg transition-transform hover:scale-115 active:scale-95 cursor-pointer"
+              title={`Send ${emoji} reaction`}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      )}
 
-        {/* Push-to-Talk Button (Hold Spacebar) */}
+      {/* Left Zone: Google Meet Clock & Meeting Topic */}
+      <div className="hidden lg:flex items-center gap-3 min-w-0 max-w-[280px]">
+        <span className="font-mono tabular-nums text-xs font-medium text-[#E8EAED] whitespace-nowrap shrink-0">
+          {clockText}
+        </span>
+        <span className="text-white/20 text-sm shrink-0" aria-hidden="true">
+          |
+        </span>
         <button
-          onMouseDown={(e) => { e.preventDefault(); onStartPushToTalk(); }}
-          onMouseUp={(e) => { e.preventDefault(); onStopPushToTalk(); }}
-          onMouseLeave={() => { if (isPushToTalkActive) onStopPushToTalk(); }}
-          onTouchStart={(e) => { e.preventDefault(); onStartPushToTalk(); }}
-          onTouchEnd={(e) => { e.preventDefault(); onStopPushToTalk(); }}
-          className={`flex flex-col items-center justify-center p-2 rounded-xl transition-all min-w-[70px] select-none ${
-            isPushToTalkActive
-              ? 'bg-amber-500 text-slate-950 font-bold shadow-lg shadow-amber-500/40 ring-2 ring-amber-300 scale-105'
-              : 'bg-white/5 text-slate-200 hover:bg-white/10 hover:text-white border border-white/10 hover:border-amber-500/40'
-          }`}
-          title="Push to Talk: Hold Spacebar or hold this button to speak"
+          type="button"
+          onClick={onOpenControlsTab}
+          className="text-xs sm:text-[13px] font-medium text-[#E8EAED] hover:text-[#8AB4F8] truncate transition-colors cursor-pointer text-left"
+          title="Click to edit meeting agenda & AI settings"
         >
-          <div className="relative flex items-center justify-center">
-            <Radio className={`w-5 h-5 ${isPushToTalkActive ? 'animate-pulse text-slate-950' : 'text-amber-400'}`} />
-            {isPushToTalkActive && (
-              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-600 animate-ping" />
-            )}
-          </div>
-          <span className="text-[10px] font-semibold tracking-tight mt-1 whitespace-nowrap">
-            {isPushToTalkActive ? 'Talking...' : 'Hold Space'}
-          </span>
-        </button>
-
-        {/* Video toggle */}
-        <button
-          onClick={onToggleCamera}
-          className={`flex flex-col items-center justify-center p-2 rounded-xl transition-all min-w-[54px] ${
-            !isCameraOn
-              ? 'bg-white/5 text-slate-400 hover:bg-white/10 border border-white/10'
-              : 'bg-indigo-500/20 text-indigo-400 hover:bg-indigo-500/30 border border-indigo-500/30'
-          }`}
-          title={isCameraOn ? 'Stop Camera' : 'Start Camera'}
-        >
-          {isCameraOn ? <Video className="w-5 h-5" /> : <VideoOff className="w-5 h-5" />}
-          <span className="text-[10px] font-semibold tracking-tight mt-1">
-            {isCameraOn ? 'Stop Video' : 'Start Video'}
-          </span>
-        </button>
-
-        {/* Hands-free Meeting Mode toggle */}
-        <button
-          onClick={onToggleAutoListen}
-          className={`hidden xl:flex flex-col items-center justify-center p-2 rounded-xl transition-all min-w-[64px] ${
-            autoListen
-              ? 'bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 border border-purple-500/30 ring-2 ring-purple-500/20'
-              : 'bg-white/5 text-slate-400 hover:bg-white/10 border border-white/10'
-          }`}
-          title="Hands-Free Meeting Mode: Agents automatically listen when you speak and respond naturally."
-        >
-          <CircleDot className={`w-5 h-5 ${autoListen ? 'animate-spin' : ''}`} />
-          <span className="text-[10px] font-semibold tracking-tight mt-1">
-            {autoListen ? 'Auto-Listen ON' : 'Auto-Listen'}
-          </span>
+          {meetingTitle}
         </button>
       </div>
 
-      {/* Center controls: Meeting interaction */}
-      <div className="flex items-center gap-1.5 sm:gap-3">
-        {/* Mute All AI Participants Button */}
-        {onToggleMuteAllAi && (
-          <button
-            onClick={onToggleMuteAllAi}
-            disabled={totalAiCount === 0}
-            className={`flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition-all border disabled:opacity-40 ${
-              areAllAiMuted
-                ? 'bg-red-500/25 hover:bg-red-500/35 text-red-300 border-red-500/50 shadow-sm shadow-red-500/20'
-                : mutedAiCount > 0
-                ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border-amber-500/40'
-                : 'bg-white/5 hover:bg-red-500/15 text-slate-200 hover:text-red-300 border-white/10 hover:border-red-500/30'
-            }`}
-            title={
-              areAllAiMuted
-                ? 'Unmute all AI participants on the active call'
-                : 'Mute all AI participants on the active call'
-            }
-          >
-            {areAllAiMuted ? (
-              <MicOff className="w-4 h-4 sm:w-5 sm:h-5 text-red-400" />
-            ) : (
-              <Mic className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
-            )}
-            <span className="text-[10px] font-semibold tracking-tight mt-1 whitespace-nowrap">
-              {areAllAiMuted
-                ? 'Unmute All AI'
-                : mutedAiCount > 0
-                ? `Mute All AI (${mutedAiCount}/${totalAiCount})`
-                : 'Mute All AI'}
-            </span>
-          </button>
-        )}
+      {/* Center Zone: Primary Google Meet Call Controls */}
+      <div className="flex items-center justify-center gap-1.5 sm:gap-2 mx-auto lg:mx-0">
+        {/* Microphone Toggle */}
+        <button
+          type="button"
+          onClick={onToggleMute}
+          className={`relative w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+            isMuted
+              ? 'bg-[#EA4335] hover:bg-[#d93025] text-white'
+              : 'bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10'
+          }`}
+          title={isMuted ? 'Turn on microphone' : 'Turn off microphone'}
+        >
+          {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+          {!isMuted && audioLevel > 0.08 && (
+            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#8AB4F8]" />
+          )}
+        </button>
 
-        {/* Agent Personalities Tuner */}
-        {onOpenPersonalities && (
-          <button
-            onClick={onOpenPersonalities}
-            className="flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition-all bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 hover:text-indigo-200 border border-indigo-500/30"
-            title="Tune agent personalities, temperament, and voices during meeting"
-          >
-            <Sliders className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-400" />
-            <span className="text-[10px] font-semibold tracking-tight mt-1">Personalities</span>
-          </button>
-        )}
+        {/* Camera Toggle */}
+        <button
+          type="button"
+          onClick={onToggleCamera}
+          className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+            !isCameraOn
+              ? 'bg-[#EA4335]/90 hover:bg-[#EA4335] text-white'
+              : 'bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10'
+          }`}
+          title={isCameraOn ? 'Turn off camera' : 'Turn on camera'}
+        >
+          {isCameraOn ? <Video className="w-5 h-5" /> : <VideoOff className="w-5 h-5" />}
+        </button>
+
+        {/* Push-to-Talk Pill (Hold Spacebar) */}
+        <button
+          type="button"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            onStartPushToTalk();
+          }}
+          onMouseUp={(e) => {
+            e.preventDefault();
+            onStopPushToTalk();
+          }}
+          onMouseLeave={() => {
+            if (isPushToTalkActive) onStopPushToTalk();
+          }}
+          onTouchStart={(e) => {
+            e.preventDefault();
+            onStartPushToTalk();
+          }}
+          onTouchEnd={(e) => {
+            e.preventDefault();
+            onStopPushToTalk();
+          }}
+          className={`h-11 px-3.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+            isPushToTalkActive
+              ? 'bg-[#8AB4F8] text-[#131314] font-semibold shadow-lg'
+              : 'bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10'
+          }`}
+          title="Hold Spacebar or hold this button for instant Push-to-Talk barge-in"
+        >
+          <Radio className="w-4 h-4 shrink-0" />
+          <span className="hidden sm:inline">{isPushToTalkActive ? 'Listening...' : 'Hold Space'}</span>
+        </button>
+
+        {/* Hands-Free Auto-Listen */}
+        <button
+          type="button"
+          onClick={onToggleAutoListen}
+          className={`hidden md:flex w-11 h-11 rounded-full items-center justify-center transition-colors cursor-pointer ${
+            autoListen
+              ? 'bg-[#8AB4F8] text-[#131314]'
+              : 'bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10'
+          }`}
+          title={autoListen ? 'Hands-Free Auto-Listen is ON' : 'Enable Hands-Free Auto-Listen'}
+        >
+          <Headphones className="w-5 h-5" />
+        </button>
+
+        {/* Closed Captions (CC) */}
+        <button
+          type="button"
+          onClick={onToggleCaptions}
+          className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+            showCaptions
+              ? 'bg-[#8AB4F8] text-[#131314]'
+              : 'bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10'
+          }`}
+          title={showCaptions ? 'Hide captions' : 'Turn on live captions'}
+        >
+          <Subtitles className="w-5 h-5" />
+        </button>
+
+        {/* Emoji Reactions */}
+        <button
+          type="button"
+          onClick={() => setShowReactionTray((v) => !v)}
+          className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+            showReactionTray
+              ? 'bg-[#8AB4F8] text-[#131314]'
+              : 'bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10'
+          }`}
+          title="Send a live reaction"
+        >
+          <Smile className="w-5 h-5" />
+        </button>
+
+        {/* Present Document / Whiteboard to Stage */}
+        <button
+          type="button"
+          onClick={onTogglePresent}
+          className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+            isPresenting
+              ? 'bg-[#8AB4F8] text-[#131314]'
+              : 'bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10'
+          }`}
+          title={isPresenting ? 'Stop presenting on stage' : 'Present document or shared whiteboard'}
+        >
+          <MonitorUp className="w-5 h-5" />
+        </button>
 
         {/* Raise Hand */}
         <button
+          type="button"
           onClick={onToggleHand}
-          className={`flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition-all ${
+          className={`hidden sm:flex w-11 h-11 rounded-full items-center justify-center transition-colors cursor-pointer ${
             isHandRaised
-              ? 'bg-amber-500 text-slate-950 font-bold shadow-lg shadow-amber-500/20'
-              : 'bg-white/5 text-slate-300 hover:bg-white/10 border border-white/10'
+              ? 'bg-[#FDD663] text-[#131314]'
+              : 'bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10'
           }`}
-          title="Raise hand to speak"
+          title={isHandRaised ? 'Lower hand' : 'Raise hand'}
         >
-          <Hand className="w-4 h-4 sm:w-5 sm:h-5" />
-          <span className="text-[10px] font-semibold tracking-tight mt-1">
-            {isHandRaised ? 'Hand Raised' : 'Raise Hand'}
-          </span>
+          <Hand className="w-5 h-5" />
         </button>
 
-        {/* Captions CC */}
+        {/* Agent Voice Audio Output Toggle */}
         <button
-          onClick={onToggleCaptions}
-          className={`flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition-all ${
-            showCaptions
-              ? 'bg-indigo-600 text-white font-semibold'
-              : 'bg-white/5 text-slate-400 hover:bg-white/10 border border-white/10'
-          }`}
-          title="Toggle live closed captions"
-        >
-          <Subtitles className="w-4 h-4 sm:w-5 sm:h-5" />
-          <span className="text-[10px] font-semibold tracking-tight mt-1">Captions</span>
-        </button>
-
-        {/* TTS Toggle */}
-        <button
+          type="button"
           onClick={onToggleTTS}
-          className={`flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition-all ${
-            ttsEnabled
-              ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/40'
-              : 'bg-white/5 text-slate-400 hover:bg-white/10 border border-white/10'
+          className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+            !ttsEnabled
+              ? 'bg-[#F28B82]/25 text-[#F28B82] border border-[#F28B82]/40'
+              : 'bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10'
           }`}
-          title="Toggle Voice Output (Agent Speech)"
+          title={ttsEnabled ? 'Mute speaker output' : 'Unmute speaker output'}
         >
-          {ttsEnabled ? <Volume2 className="w-4 h-4 sm:w-5 sm:h-5" /> : <VolumeX className="w-4 h-4 sm:w-5 sm:h-5" />}
-          <span className="text-[10px] font-semibold tracking-tight mt-1">
-            {ttsEnabled ? 'Voice ON' : 'Voice Muted'}
-          </span>
+          {ttsEnabled ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
         </button>
 
-        {/* Speech Engine Toggle (Cloud Gemini Neural vs Instant Browser Voices) */}
-        {onToggleSpeechEngine && (
+        {/* Mute All AI Participants */}
+        {onToggleMuteAllAi && (
           <button
-            onClick={onToggleSpeechEngine}
-            className={`flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition-all ${
-              speechEngine === 'browser'
-                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                : 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/40'
+            type="button"
+            disabled={totalAiCount === 0}
+            onClick={onToggleMuteAllAi}
+            className={`hidden md:flex h-11 px-3.5 rounded-full text-xs font-medium items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap ${
+              areAllAiMuted
+                ? 'bg-[#F28B82]/20 text-[#F28B82] border border-[#F28B82]/40'
+                : mutedAiCount > 0
+                ? 'bg-[#FDD663]/20 text-[#FDD663] border border-[#FDD663]/40'
+                : 'bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10'
             }`}
-            title={`Speech Engine: ${speechEngine === 'browser' ? 'Browser Instant Voice (<80ms latency)' : 'Gemini Cloud Neural TTS (High fidelity)'}. Click to switch.`}
+            title={areAllAiMuted ? 'Unmute all AI teammates' : 'Mute all AI teammates'}
           >
-            {speechEngine === 'browser' ? (
-              <Zap className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
-            ) : (
-              <Cpu className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-400" />
-            )}
-            <span className="text-[10px] font-semibold tracking-tight mt-1">
-              {speechEngine === 'browser' ? 'Instant Voice' : 'Cloud Neural'}
+            {areAllAiMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-[#81C995]" />}
+            <span>
+              {areAllAiMuted
+                ? 'Unmute AI'
+                : mutedAiCount > 0
+                ? `AI (${totalAiCount - mutedAiCount}/${totalAiCount})`
+                : 'Mute AI'}
             </span>
           </button>
         )}
 
-        {/* Thought Flow Pacing Toggle (>50 Words: Wait for others vs Multi-response) */}
-        {onToggleSplitThoughtStrategy && (
-          <button
-            onClick={onToggleSplitThoughtStrategy}
-            className={`hidden md:flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition-all ${
-              splitThoughtStrategy === 'wait-for-others'
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-            }`}
-            title={
-              splitThoughtStrategy === 'wait-for-others'
-                ? 'Pacing: When an executive has more to say (>50 words), they wait for colleagues, then complete their thought. Click to switch to consecutive multi-response.'
-                : 'Pacing: When an executive has more to say (>50 words), they deliver it in more than one complete response consecutively. Click to switch to waiting for colleagues.'
-            }
-          >
-            <MessageSquare className={`w-4 h-4 sm:w-5 sm:h-5 ${splitThoughtStrategy === 'wait-for-others' ? 'text-emerald-400' : 'text-cyan-400'}`} />
-            <span className="text-[10px] font-semibold tracking-tight mt-1 whitespace-nowrap">
-              {splitThoughtStrategy === 'wait-for-others' ? 'Wait & Complete' : 'Multi-Response'}
-            </span>
-          </button>
-        )}
-
-        {/* Meeting Minutes */}
+        {/* Executive Minutes */}
         <button
-          onClick={onGenerateMinutes}
+          type="button"
           disabled={!hasMessages || isGeneratingMinutes}
-          className="hidden lg:flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition-all bg-white/5 hover:bg-white/10 text-slate-300 disabled:opacity-40 border border-white/10"
-          title="Summarize meeting notes and action items"
+          onClick={onGenerateMinutes}
+          className="hidden xl:flex h-11 px-3.5 rounded-full bg-[#282A2C] hover:bg-[#37393B] text-[#E8EAED] border border-white/10 text-xs font-medium items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+          title="Generate structured meeting minutes & action items"
         >
-          <FileCheck2 className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-400" />
-          <span className="text-[10px] font-semibold tracking-tight mt-1">
-            {isGeneratingMinutes ? 'Summarizing...' : 'Meeting Notes'}
-          </span>
+          <FileCheck2 className="w-4 h-4 text-[#8AB4F8]" />
+          <span>{isGeneratingMinutes ? 'Writing...' : 'Minutes'}</span>
         </button>
 
-        {/* API Key & Quota Settings */}
-        {onOpenApiKeyModal && (
-          <button
-            onClick={onOpenApiKeyModal}
-            className={`hidden md:flex flex-col items-center justify-center px-3 py-1.5 rounded-xl transition-all border ${
-              hasQuotaWarning
-                ? 'bg-red-500/20 text-red-300 border-red-500/40 animate-pulse'
-                : 'bg-white/5 hover:bg-white/10 text-slate-300 border-white/10'
-            }`}
-            title="Switch API Key / Quota Settings"
-          >
-            <Key className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
-            <span className="text-[10px] font-semibold tracking-tight mt-1">
-              {hasQuotaWarning ? 'Quota Alert' : 'API Key'}
-            </span>
-          </button>
-        )}
+        {/* Red Google Meet End / Reset Call Capsule */}
+        <button
+          type="button"
+          onClick={onEndMeeting}
+          className="h-11 px-5 rounded-full bg-[#EA4335] hover:bg-[#d93025] text-white font-semibold text-xs flex items-center gap-2 transition-colors shadow-md cursor-pointer whitespace-nowrap ml-1"
+          title="Reset meeting session"
+        >
+          <PhoneOff className="w-4 h-4" />
+          <span className="hidden sm:inline">End</span>
+        </button>
       </div>
 
-      {/* Right controls: View Modes & Leave */}
-      <div className="flex items-center gap-2 sm:gap-3">
-        {/* Layout Mode Switcher */}
-        <div className="flex items-center bg-white/5 p-1 rounded-xl border border-white/10">
+      {/* Right Zone: Layout Switcher & Unified Side Drawer Tabs */}
+      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+        {/* Stage Layout Toggle */}
+        <div className="hidden sm:flex items-center bg-[#202124] p-1 rounded-full border border-white/[0.08] mr-1">
           <button
+            type="button"
             onClick={() => onChangeViewMode('gallery')}
-            className={`p-1.5 rounded-lg text-xs transition-colors ${
-              viewMode === 'gallery'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
+            className={`p-2 rounded-full transition-colors cursor-pointer ${
+              viewMode === 'gallery' ? 'bg-[#8AB4F8]/20 text-[#8AB4F8]' : 'text-[#9AA0A6] hover:text-white'
             }`}
-            title="Gallery Grid View (Zoom style)"
+            title="Tiled Gallery Grid"
           >
             <LayoutGrid className="w-4 h-4" />
           </button>
           <button
+            type="button"
             onClick={() => onChangeViewMode('speaker')}
-            className={`p-1.5 rounded-lg text-xs transition-colors ${
-              viewMode === 'speaker'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
+            className={`p-2 rounded-full transition-colors cursor-pointer ${
+              viewMode === 'speaker' ? 'bg-[#8AB4F8]/20 text-[#8AB4F8]' : 'text-[#9AA0A6] hover:text-white'
             }`}
-            title="Speaker Spotlight View"
+            title="Active Speaker Spotlight"
           >
             <Maximize2 className="w-4 h-4" />
           </button>
           <button
-            onClick={() => onChangeViewMode('table')}
-            className={`p-1.5 rounded-lg text-xs transition-colors ${
-              viewMode === 'table'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
+            type="button"
+            onClick={() => onChangeViewMode('presenting')}
+            className={`p-2 rounded-full transition-colors cursor-pointer ${
+              viewMode === 'presenting' ? 'bg-[#8AB4F8]/20 text-[#8AB4F8]' : 'text-[#9AA0A6] hover:text-white'
             }`}
-            title="Conclave Arena Table View"
+            title="Presentation Stage"
           >
-            <CircleDot className="w-4 h-4" />
+            <MonitorUp className="w-4 h-4" />
           </button>
         </div>
 
-        {/* End / Reset Meeting */}
+        {/* People / Roster Tab */}
         <button
-          onClick={onEndMeeting}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold text-xs transition-all shadow-md shadow-red-600/20"
-          title="End or reset current meeting"
+          type="button"
+          onClick={() => onToggleSideTab('people')}
+          className={`relative p-2.5 rounded-full transition-colors cursor-pointer ${
+            activeSideTab === 'people'
+              ? 'bg-[#8AB4F8]/20 text-[#8AB4F8]'
+              : 'text-[#E8EAED] hover:bg-white/[0.08]'
+          }`}
+          title="People & Agent Roster"
         >
-          <PhoneOff className="w-4 h-4" />
-          <span className="hidden sm:inline">End Meeting</span>
+          <Users className="w-5 h-5" />
+          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#282A2C] border border-white/15 text-[10px] font-mono tabular-nums text-[#E8EAED] flex items-center justify-center">
+            {totalAiCount + 1}
+          </span>
+        </button>
+
+        {/* In-Call Chat Tab */}
+        <button
+          type="button"
+          onClick={() => onToggleSideTab('chat')}
+          className={`relative p-2.5 rounded-full transition-colors cursor-pointer ${
+            activeSideTab === 'chat'
+              ? 'bg-[#8AB4F8]/20 text-[#8AB4F8]'
+              : 'text-[#E8EAED] hover:bg-white/[0.08]'
+          }`}
+          title="In-call messages"
+        >
+          <MessageSquare className="w-5 h-5" />
+          {unreadChatCount > 0 && activeSideTab !== 'chat' && (
+            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#8AB4F8]" />
+          )}
+        </button>
+
+        {/* Shared Materials Tab */}
+        <button
+          type="button"
+          onClick={() => onToggleSideTab('materials')}
+          className={`relative p-2.5 rounded-full transition-colors cursor-pointer ${
+            activeSideTab === 'materials'
+              ? 'bg-[#8AB4F8]/20 text-[#8AB4F8]'
+              : 'text-[#E8EAED] hover:bg-white/[0.08]'
+          }`}
+          title="Shared documents & files"
+        >
+          <FolderOpen className="w-5 h-5" />
+          {filesCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#8AB4F8] text-[#131314] text-[10px] font-mono tabular-nums font-semibold flex items-center justify-center">
+              {filesCount}
+            </span>
+          )}
+        </button>
+
+        {/* Host Controls & AI Settings Tab */}
+        <button
+          type="button"
+          onClick={() => onToggleSideTab('controls')}
+          className={`p-2.5 rounded-full transition-colors cursor-pointer ${
+            activeSideTab === 'controls'
+              ? 'bg-[#8AB4F8]/20 text-[#8AB4F8]'
+              : 'text-[#E8EAED] hover:bg-white/[0.08]'
+          }`}
+          title="Host controls, agenda & AI settings"
+        >
+          <Sliders className="w-5 h-5" />
         </button>
       </div>
-    </div>
+    </footer>
   );
 };

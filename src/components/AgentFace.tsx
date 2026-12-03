@@ -1,168 +1,185 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Wifi, Sparkles, Mic, Hand } from 'lucide-react';
-import { Agent } from '../types';
+import { Camera, Loader2 } from 'lucide-react';
+import { Agent, ListenerCue } from '../types';
+import { getUniqueAvatarForAgent, getAgentMonogramProfile } from '../utils/avatars';
 
 interface AgentFaceProps {
   agent: Agent;
+  roster?: Agent[];
   isSpeaking: boolean;
   isThinking?: boolean;
   isHandRaised?: boolean;
-  audioLevel?: number; // 0 to 1
-  size?: 'sm' | 'md' | 'lg' | 'full';
+  isMuted?: boolean;
+  audioLevel?: number; // 0 to 1 real RMS envelope
+  listenerCue?: ListenerCue | null;
+  onGeneratePortrait?: (agent: Agent) => Promise<void>;
+  isGeneratingPortrait?: boolean;
 }
-
-import { getUniqueAvatarForAgent } from '../utils/avatars';
 
 export const AgentFace: React.FC<AgentFaceProps> = ({
   agent,
+  roster,
   isSpeaking,
   isThinking = false,
-  isHandRaised = false,
+  isMuted = false,
   audioLevel = 0,
+  listenerCue = null,
+  onGeneratePortrait,
+  isGeneratingPortrait = false,
 }) => {
-  // Resolve guaranteed unique executive portrait
-  const avatarImage = getUniqueAvatarForAgent(agent);
+  const [imgError, setImgError] = useState(false);
+  const avatarImage = !imgError ? getUniqueAvatarForAgent(agent, roster) : undefined;
+  const monogram = getAgentMonogramProfile(agent);
 
-  // Realistic audio visualizer bar levels based on audioLevel
   const clampedLevel = Math.max(0, Math.min(1, audioLevel));
-  const barHeights = [
-    isSpeaking ? Math.max(15, clampedLevel * 85 + Math.random() * 20) : 10,
-    isSpeaking ? Math.max(25, clampedLevel * 95 + Math.random() * 25) : 12,
-    isSpeaking ? Math.max(35, clampedLevel * 100 + Math.random() * 30) : 15,
-    isSpeaking ? Math.max(20, clampedLevel * 90 + Math.random() * 20) : 10,
-    isSpeaking ? Math.max(12, clampedLevel * 70 + Math.random() * 15) : 8,
-  ];
+  const isNodding = !isSpeaking && !isMuted && (listenerCue?.cue === 'nodding' || listenerCue?.cue === 'agreeing');
+
+  // Subtle organic camera presence: real webcam breathing + audio-reactive speaking cadence + listener head nods
+  const activeScale = isSpeaking ? 1.015 + clampedLevel * 0.024 : 1.01;
+  const activeY = isSpeaking ? -clampedLevel * 3.5 : 0;
 
   return (
     <div
       id={`agent-webcam-${agent.id}`}
-      className="relative w-full h-full flex items-center justify-center overflow-hidden bg-slate-950 select-none group"
+      className="relative w-full h-full flex items-center justify-center overflow-hidden bg-[#1E1F20] select-none"
     >
-      {/* 1. Photorealistic Executive Video Stream */}
-      <motion.div
-        animate={
-          isSpeaking
-            ? {
-                scale: [1, 1.018, 1],
-                y: [0, -1.5, 0],
-                transition: {
-                  repeat: Infinity,
-                  duration: 1.8,
-                  ease: 'easeInOut',
-                },
-              }
-            : isThinking
-            ? {
-                scale: [1, 1.008, 1],
-                transition: {
-                  repeat: Infinity,
-                  duration: 2.2,
-                  ease: 'easeInOut',
-                },
-              }
-            : { scale: 1, y: 0 }
-        }
-        className="relative w-full h-full"
-      >
-        <img
-          src={avatarImage}
-          alt={`${agent.name} - ${agent.role}`}
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-top filter contrast-[1.04] brightness-[0.96] transition-transform duration-700"
-          loading="eager"
-        />
+      {avatarImage ? (
+        <motion.div
+          animate={
+            isSpeaking
+              ? {
+                  scale: activeScale,
+                  y: activeY,
+                }
+              : isNodding
+              ? {
+                  y: [0, 3.5, -1, 3, 0],
+                  scale: [1.01, 1.018, 1.01, 1.016, 1.01],
+                  transition: { duration: 1.4, repeat: Infinity, ease: 'easeInOut' },
+                }
+              : isThinking
+              ? {
+                  scale: [1.01, 1.022, 1.01],
+                  x: [0, -2, 1.5, 0],
+                  transition: { duration: 3.2, repeat: Infinity, ease: 'easeInOut' },
+                }
+              : {
+                  // Subtle resting life-breathing so teammates never look like frozen JPEGs
+                  scale: [1.005, 1.014, 1.005],
+                  y: [0, -1.2, 0],
+                  transition: { duration: 5.5, repeat: Infinity, ease: 'easeInOut' },
+                }
+          }
+          transition={
+            isSpeaking
+              ? { type: 'spring', stiffness: 320, damping: 24, mass: 0.5 }
+              : undefined
+          }
+          className="relative w-full h-full will-change-transform"
+        >
+          <img
+            src={avatarImage}
+            alt={`${agent.name} — ${agent.role}`}
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
+            className={`w-full h-full object-cover object-[center_22%] transition-opacity duration-300 ${
+              isMuted ? 'brightness-[0.78] saturate-[0.85]' : 'brightness-[0.98] contrast-[1.02]'
+            }`}
+            loading="eager"
+          />
 
-        {/* Cinematic Studio Webcam Lighting Vignette */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/40 pointer-events-none" />
-
-        {/* Active Speaker Border Glow / Vignette */}
-        <AnimatePresence>
+          {/* Natural studio ambient light shift when speaking */}
           {isSpeaking && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 ring-2 ring-emerald-400/90 shadow-[inset_0_0_24px_rgba(52,211,153,0.35)] pointer-events-none z-10"
+            <div
+              className="absolute inset-0 pointer-events-none transition-opacity duration-75"
+              style={{
+                background: `radial-gradient(circle at 50% 38%, rgba(138,180,248,${0.05 + clampedLevel * 0.14}), transparent 68%)`,
+              }}
             />
           )}
-        </AnimatePresence>
-
-        {/* Cognitive Thinking Overlay */}
-        <AnimatePresence>
-          {isThinking && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-indigo-950/40 backdrop-blur-[1px] pointer-events-none z-10 flex items-center justify-center"
-            >
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/80 border border-indigo-400/40 text-indigo-300 text-[11px] font-medium tracking-wide shadow-2xl">
-                <Sparkles className="w-3.5 h-3.5 animate-spin text-indigo-400" />
-                <span>Formulating perspective...</span>
-              </div>
-            </motion.div>
+        </motion.div>
+      ) : (
+        /* Authentic Google Meet Studio Monogram Camera-Off / Custom Portrait Slot */
+        <div
+          className={`relative w-full h-full flex flex-col items-center justify-center bg-gradient-to-br ${monogram.gradientClass}`}
+        >
+          {isSpeaking && (
+            <>
+              <motion.div
+                animate={{
+                  scale: 1 + clampedLevel * 0.65,
+                  opacity: 0.18 + clampedLevel * 0.35,
+                }}
+                transition={{ duration: 0.08 }}
+                className="absolute w-24 h-24 sm:w-28 sm:h-28 rounded-full pointer-events-none"
+                style={{ backgroundColor: monogram.accentHex }}
+              />
+              <motion.div
+                animate={{
+                  scale: 1 + clampedLevel * 0.35,
+                  opacity: 0.25 + clampedLevel * 0.4,
+                }}
+                transition={{ duration: 0.08 }}
+                className="absolute w-20 h-20 sm:w-24 sm:h-24 rounded-full pointer-events-none"
+                style={{ backgroundColor: monogram.accentHex }}
+              />
+            </>
           )}
-        </AnimatePresence>
 
-        {/* Hand Raised Banner */}
-        <AnimatePresence>
-          {isHandRaised && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="absolute top-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none"
-            >
-              <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-slate-950 font-bold text-[10px] uppercase tracking-wider shadow-lg shadow-amber-400/30">
-                <Hand className="w-3 h-3 fill-slate-950 animate-bounce" />
-                <span>Floor Requested</span>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.div>
-
-      {/* 2. Professional Executive Webcam HUD (Lower Third) */}
-      <div className="absolute bottom-0 inset-x-0 p-2.5 z-20 flex items-end justify-between pointer-events-none bg-gradient-to-t from-black/90 via-black/50 to-transparent pt-6">
-        {/* Nameplate */}
-        <div className="flex flex-col">
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs sm:text-sm font-semibold text-white drop-shadow-md tracking-tight">
-              {agent.name}
-            </span>
-            {isSpeaking && (
-              <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-emerald-500/90 text-slate-950 text-[9px] font-black uppercase tracking-wider">
-                Live
-              </span>
-            )}
+          <div
+            className="relative z-10 w-16 h-16 sm:w-20 sm:h-20 rounded-full flex items-center justify-center text-xl sm:text-2xl font-semibold text-white shadow-lg border border-white/15"
+            style={{ backgroundColor: `${monogram.accentHex}30` }}
+          >
+            {monogram.initials}
           </div>
-          <span className="text-[10px] text-slate-300 drop-shadow font-medium tracking-wide">
-            {agent.role}
-          </span>
-        </div>
 
-        {/* Audio Spectrum EQ (when speaking) / HD feed status */}
-        <div className="flex items-center gap-2">
-          {isSpeaking ? (
-            <div className="flex items-end gap-0.5 h-4 px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-sm border border-emerald-500/30">
-              <Mic className="w-2.5 h-2.5 text-emerald-400 mr-0.5" />
-              {barHeights.map((h, i) => (
-                <div
-                  key={i}
-                  className="w-1 rounded-t bg-emerald-400 transition-all duration-75"
-                  style={{ height: `${h}%` }}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="hidden sm:flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/40 backdrop-blur-sm text-[9px] text-slate-400 border border-white/5">
-              <Wifi className="w-2.5 h-2.5 text-emerald-400" />
-              <span>HD 1080p</span>
-            </div>
+          {onGeneratePortrait && (
+            <button
+              type="button"
+              disabled={isGeneratingPortrait}
+              onClick={(e) => {
+                e.stopPropagation();
+                onGeneratePortrait(agent);
+              }}
+              className="relative z-20 mt-3 px-3 py-1.5 rounded-lg bg-black/50 hover:bg-black/75 text-[#E8EAED] text-[11px] font-medium border border-white/15 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              {isGeneratingPortrait ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8AB4F8]" />
+                  <span>Generating Camera...</span>
+                </>
+              ) : (
+                <>
+                  <Camera className="w-3.5 h-3.5 text-[#8AB4F8]" />
+                  <span>Generate Studio Camera</span>
+                </>
+              )}
+            </button>
           )}
         </div>
-      </div>
+      )}
+
+      {/* Measured Bottom Scrim for 4.5:1 Legibility Across All Frames */}
+      <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/40 to-transparent pointer-events-none" />
+
+      {/* Subtle Non-Verbal Listener Reaction Cue */}
+      <AnimatePresence>
+        {listenerCue && !isSpeaking && !isMuted && (
+          <motion.div
+            initial={{ opacity: 0, y: 8, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.95 }}
+            transition={{ duration: 0.18 }}
+            className="absolute top-3 left-3 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#131314]/80 backdrop-blur-md border border-white/10 text-xs text-[#E8EAED] pointer-events-none shadow-lg"
+          >
+            {listenerCue.emoji && <span className="text-sm leading-none">{listenerCue.emoji}</span>}
+            <span className="text-[11px] font-medium text-[#E8EAED] whitespace-nowrap">
+              {listenerCue.label}
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

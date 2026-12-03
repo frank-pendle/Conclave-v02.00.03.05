@@ -1,5 +1,8 @@
-// Speech playback utilities with Gemini TTS and natural Web Speech API fallback
-import { getDistinctVoiceProfile, selectBestBrowserVoice, getAssignedVoiceForAgent, DistinctVoiceProfile } from './voiceRegistry';
+// Neural Gemini 3.8 TTS + Real Web Audio AnalyserNode voice sync + Instant Web Speech fallback
+import {
+  getDistinctVoiceProfile,
+  getAssignedVoiceForAgent,
+} from './voiceRegistry';
 
 let currentAudio: HTMLAudioElement | null = null;
 let currentResolve: (() => void) | null = null;
@@ -8,14 +11,36 @@ let isSpeakingActive = false;
 let currentSpokenText = '';
 let recentAgentUtterances: string[] = [];
 
-// Speech Engine Preference: 'browser' (Instant Web Speech API < 50ms), or 'cloud' (Neural Gemini)
+// Shared Web Audio context for real-time RMS speech envelope analysis
+let sharedAudioCtx: AudioContext | null = null;
+
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
+// Default to 'cloud' (Gemini 3.8 Neural TTS) for lifelike team voices!
 export type SpeechEnginePreference = 'auto' | 'cloud' | 'browser';
-let speechEnginePreference: SpeechEnginePreference = (typeof window !== 'undefined' && (localStorage.getItem('conclave_speech_engine') as SpeechEnginePreference)) || 'browser';
+let speechEnginePreference: SpeechEnginePreference = (() => {
+  if (typeof window !== 'undefined') {
+    const saved = localStorage.getItem('conclave_speech_engine_v2') as SpeechEnginePreference | null;
+    if (saved === 'cloud' || saved === 'browser') return saved;
+  }
+  return 'cloud';
+})();
 
 export function setSpeechEnginePreference(pref: SpeechEnginePreference): void {
   speechEnginePreference = pref;
   if (typeof window !== 'undefined') {
-    localStorage.setItem('conclave_speech_engine', pref);
+    localStorage.setItem('conclave_speech_engine_v2', pref);
   }
 }
 
@@ -23,7 +48,6 @@ export function getSpeechEnginePreference(): SpeechEnginePreference {
   return speechEnginePreference;
 }
 
-// Preload and cache browser voices to ensure natural voices are available immediately
 let cachedVoices: SpeechSynthesisVoice[] = [];
 if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   const loadVoices = () => {
@@ -32,7 +56,7 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       if (list && list.length > 0) {
         cachedVoices = list;
       }
-    } catch (e) {}
+    } catch {}
   };
   loadVoices();
   window.speechSynthesis.onvoiceschanged = loadVoices;
@@ -45,7 +69,7 @@ export function subscribeSpeechState(listener: SpeechStateListener): () => void 
   speechListeners.add(listener);
   try {
     listener(isSpeakingActive, currentSpokenText);
-  } catch (e) {}
+  } catch {}
   return () => {
     speechListeners.delete(listener);
   };
@@ -53,16 +77,16 @@ export function subscribeSpeechState(listener: SpeechStateListener): () => void 
 
 function notifySpeechState(active: boolean, text: string = '') {
   isSpeakingActive = active;
-  currentSpokenText = text;
-  if (active && text.trim()) {
-    recentAgentUtterances.push(text.trim());
+  currentSpokenText = stripTtsAnnotationsForDisplay(text);
+  if (active && currentSpokenText.trim()) {
+    recentAgentUtterances.push(currentSpokenText.trim());
     if (recentAgentUtterances.length > 8) {
       recentAgentUtterances.shift();
     }
   }
   speechListeners.forEach((fn) => {
     try {
-      fn(active, text);
+      fn(active, currentSpokenText);
     } catch (e) {
       console.warn('Speech state listener error:', e);
     }
@@ -72,7 +96,9 @@ function notifySpeechState(active: boolean, text: string = '') {
 export function isAnySpeechPlaying(): boolean {
   if (isSpeakingActive) return true;
   if (currentAudio && !currentAudio.paused && !currentAudio.ended) return true;
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking) return true;
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking) {
+    return true;
+  }
   return false;
 }
 
@@ -90,65 +116,53 @@ export function clearRecentAgentUtterances(): void {
 }
 
 /**
- * Clean and transform written boardroom prose into fluid, natural spoken English:
- * - Expands business abbreviations into natural spoken phrases
- * - Removes robotic markdown markers, citations, and list bullets
- * - Inserts natural conversational breath pauses (commas)
+ * Strips Gemini 3.8 TTS inline vocal markers (`|mhm|`, `|yeah|`, `<breath>`, `<laugh>`)
+ * so captions and chat messages always read cleanly as human text.
  */
-export function cleanTextForSpeech(rawText: string): string {
+export function stripTtsAnnotationsForDisplay(rawText: string): string {
+  if (!rawText) return '';
+  return rawText
+    .replace(/\|([a-zA-Z-]+)\|/g, (_m, word) => {
+      const lower = word.toLowerCase();
+      if (lower === 'mhm') return 'Mm-hmm, ';
+      if (lower === 'yeah') return 'Yeah, ';
+      return `${word} `;
+    })
+    .replace(/<(?:breath|laugh|gasp|sigh)>/gi, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,.!?])/g, '$1')
+    .trim();
+}
+
+/**
+ * Prepares text for Gemini 3.8 neural TTS while preserving intentional backchanneling (`|mhm|`, `|yeah|`)
+ * and subtle breath markers (`<breath>`).
+ */
+export function cleanTextForSpeech(rawText: string, preserveExpressiveTags = true): string {
   if (!rawText) return '';
 
   let text = rawText
-    // Remove code blocks
-    .replace(/```[\s\S]*?```/g, 'Code sample omitted.')
-    // Remove markdown headers (# Title)
+    .replace(/```[\s\S]*?```/g, 'Code sample shared in chat.')
     .replace(/^#{1,6}\s+/gm, '')
-    // Remove bold/italic asterisks and tildes
     .replace(/[*_~`]/g, '')
-    // Remove URLs
-    .replace(/https?:\/\/\S+/g, 'link')
-    // Remove markdown links [text](url) -> text
+    .replace(/https?:\/\/\S+/g, 'shared link')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    // Remove created file notifications or system tags
     .replace(/\*\[Created file:.*?\]\*/g, '')
     .replace(/\[Meeting Note\].*?:/g, '')
-    // Convert numbered lists into natural spoken transition phrases
-    .replace(/^\s*1\.\s+/gm, 'First, ')
-    .replace(/^\s*2\.\s+/gm, 'Second, ')
-    .replace(/^\s*3\.\s+/gm, 'Third, ')
-    .replace(/^\s*4\.\s+/gm, 'Fourth, ')
-    .replace(/^\s*5\.\s+/gm, 'Fifth, ')
-    // Convert bullet points into natural spoken commas
-    .replace(/^\s*[-•*]\s+/gm, ', ')
-    // Expand common business abbreviations for natural conversational cadence
     .replace(/\be\.g\.\b/gi, 'for example')
     .replace(/\bi\.e\.\b/gi, 'that is')
-    .replace(/\betc\.\b/gi, 'and so on')
     .replace(/\bvs\.?\b/gi, 'versus')
-    .replace(/\bQ1\b/g, 'quarter one')
-    .replace(/\bQ2\b/g, 'quarter two')
-    .replace(/\bQ3\b/g, 'quarter three')
-    .replace(/\bQ4\b/g, 'quarter four')
     .replace(/\bYoY\b/g, 'year over year')
-    .replace(/\bMoM\b/g, 'month over month')
+    .replace(/\bQoQ\b/g, 'quarter over quarter')
+    .replace(/\bARR\b/g, 'A-R-R')
     .replace(/\bROI\b/g, 'R-O-I')
-    .replace(/\bKPIs?\b/g, 'metrics')
-    .replace(/\bARR\b/g, 'annual recurring revenue')
-    .replace(/\bMRR\b/g, 'monthly recurring revenue')
-    .replace(/\bB2B\b/g, 'B to B')
-    .replace(/\bB2C\b/g, 'B to C')
-    .replace(/\bAI\b/g, 'A-I')
-    .replace(/\bAPI\b/g, 'A-P-I')
-    // Replace semicolons and colons with commas for natural human pauses
-    .replace(/[:;]/g, ', ')
-    // Replace parenthesis with commas
-    .replace(/[()]/g, ', ')
-    // Collapse extra punctuation and whitespace
-    .replace(/,\s*,+/g, ', ')
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Ensure sentence ends with terminal punctuation for clean phonetic completion
+  if (!preserveExpressiveTags) {
+    text = stripTtsAnnotationsForDisplay(text);
+  }
+
   if (text && !/[.!?]$/.test(text)) {
     text += '.';
   }
@@ -171,16 +185,21 @@ export function stopAllSpeech(): void {
     currentAbortController = null;
   }
   if (currentAudio) {
-    currentAudio.pause();
-    currentAudio.src = '';
+    try {
+      currentAudio.pause();
+      currentAudio.src = '';
+    } catch {}
     currentAudio = null;
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
+    try {
+      window.speechSynthesis.cancel();
+    } catch {}
   }
   if (currentResolve) {
-    currentResolve();
+    const r = currentResolve;
     currentResolve = null;
+    r();
   }
 }
 
@@ -189,7 +208,7 @@ export interface PlayAgentSpeechOptions {
   agentName?: string;
   agentRole?: string;
   voiceName?: string;
-  apiKey?: string;
+  voiceStyle?: string;
   onStart?: () => void;
   onAudioLevel?: (level: number) => void;
   engine?: SpeechEnginePreference;
@@ -197,15 +216,9 @@ export interface PlayAgentSpeechOptions {
   rate?: number;
 }
 
-/**
- * Split text into conversational chunks for immediate first-sentence TTS dispatch.
- * Allows the first sentence to begin playing within ~300-500ms while subsequent sentences
- * are fetched and prepared in the background.
- */
 function splitIntoSpokenChunks(text: string): string[] {
-  if (text.length <= 140) return [text];
+  if (text.length <= 220) return [text];
 
-  // Regex splitting by sentence terminators (. ! ?) followed by whitespace
   const sentenceRegex = /([^.!?]+[.!?]+(?:\s+|$))/g;
   const matches = text.match(sentenceRegex);
 
@@ -222,12 +235,11 @@ function splitIntoSpokenChunks(text: string): string[] {
 
     if (!currentChunk) {
       currentChunk = trimmed;
-      // First sentence is kept short (under ~160 chars) so first audio chunk plays almost instantly
-      if (chunks.length === 0 || currentChunk.length >= 120) {
+      if (chunks.length === 0 || currentChunk.length >= 140) {
         chunks.push(currentChunk);
         currentChunk = '';
       }
-    } else if (currentChunk.length + trimmed.length <= 250) {
+    } else if (currentChunk.length + trimmed.length <= 260) {
       currentChunk += ' ' + trimmed;
     } else {
       chunks.push(currentChunk);
@@ -245,16 +257,20 @@ function splitIntoSpokenChunks(text: string): string[] {
 async function fetchAudioBlob(
   text: string,
   voice: string,
-  apiKey?: string,
+  stylePrompt?: string,
   signal?: AbortSignal
 ): Promise<{ blob: Blob; mimeType: string } | null> {
-  // Support complete text up to 4000 characters without premature truncation
   const sanitizedText = text.slice(0, 4000);
   const response = await fetch('/api/tts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: sanitizedText, voice, apiKey }),
-    signal
+    body: JSON.stringify({
+      text: sanitizedText,
+      voice,
+      stylePrompt,
+      preferExpressive: true,
+    }),
+    signal,
   });
 
   if (!response.ok) return null;
@@ -266,27 +282,135 @@ async function fetchAudioBlob(
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return { blob: new Blob([bytes], { type: mimeType || 'audio/wav' }), mimeType: mimeType || 'audio/wav' };
+  const resolvedMime = mimeType || 'audio/wav';
+  return { blob: new Blob([bytes], { type: resolvedMime }), mimeType: resolvedMime };
+}
+
+/**
+ * Plays a WAV/audio Blob while measuring real-time voice envelope via Web Audio AnalyserNode
+ * so participant camera tiles animate in true sync with spoken syllables.
+ */
+function playBlobWithRealAnalyser(
+  audioBlob: Blob,
+  signal: AbortSignal,
+  onStartOnce: () => void,
+  onAudioLevel?: (level: number) => void
+): Promise<void> {
+  return new Promise<void>((chunkResolve, chunkReject) => {
+    if (signal.aborted) {
+      chunkResolve();
+      return;
+    }
+
+    const audioUrl = URL.createObjectURL(audioBlob);
+    const audio = new Audio(audioUrl);
+    audio.playbackRate = 1.05;
+    (audio as any).preservesPitch = true;
+    currentAudio = audio;
+
+    let rafId: number | null = null;
+    let fallbackTimer: any = null;
+    let sourceNode: MediaElementAudioSourceNode | null = null;
+    let analyser: AnalyserNode | null = null;
+
+    const cleanupAudio = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (fallbackTimer) {
+        clearInterval(fallbackTimer);
+        fallbackTimer = null;
+      }
+      try {
+        sourceNode?.disconnect();
+        analyser?.disconnect();
+      } catch {}
+      URL.revokeObjectURL(audioUrl);
+      if (currentAudio === audio) {
+        currentAudio = null;
+      }
+    };
+
+    // Connect real Web Audio AnalyserNode if available
+    const ctx = getSharedAudioContext();
+    if (ctx && onAudioLevel) {
+      try {
+        sourceNode = ctx.createMediaElementSource(audio);
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.65;
+        sourceNode.connect(analyser);
+        analyser.connect(ctx.destination);
+      } catch {
+        analyser = null;
+      }
+    }
+
+    audio.onplay = () => {
+      onStartOnce();
+      if (analyser && onAudioLevel) {
+        const timeData = new Uint8Array(analyser.fftSize);
+        const tick = () => {
+          if (currentAudio !== audio || audio.paused || audio.ended) return;
+          analyser!.getByteTimeDomainData(timeData);
+          let sumSquares = 0;
+          for (let i = 0; i < timeData.length; i++) {
+            const centered = (timeData[i] - 128) / 128;
+            sumSquares += centered * centered;
+          }
+          const rms = Math.sqrt(sumSquares / timeData.length);
+          const normalized = Math.min(1, rms * 3.8);
+          onAudioLevel(normalized);
+          rafId = requestAnimationFrame(tick);
+        };
+        rafId = requestAnimationFrame(tick);
+      } else if (onAudioLevel) {
+        fallbackTimer = setInterval(() => {
+          if (currentAudio === audio) {
+            onAudioLevel(0.35 + Math.random() * 0.45);
+          }
+        }, 70);
+      }
+    };
+
+    audio.onended = () => {
+      cleanupAudio();
+      chunkResolve();
+    };
+
+    audio.onerror = () => {
+      cleanupAudio();
+      chunkResolve();
+    };
+
+    audio.play().catch((err) => {
+      cleanupAudio();
+      chunkReject(err);
+    });
+  });
 }
 
 export async function playAgentSpeech(
   text: string,
   optionsOrVoice: string | PlayAgentSpeechOptions = 'Kore',
-  apiKeyArg?: string,
   onAudioLevelArg?: (level: number) => void
 ): Promise<void> {
-  const options: PlayAgentSpeechOptions = typeof optionsOrVoice === 'string'
-    ? { voiceName: optionsOrVoice, apiKey: apiKeyArg, onAudioLevel: onAudioLevelArg }
-    : optionsOrVoice;
+  const options: PlayAgentSpeechOptions =
+    typeof optionsOrVoice === 'string'
+      ? { voiceName: optionsOrVoice, onAudioLevel: onAudioLevelArg }
+      : optionsOrVoice;
 
   const voiceName = options.voiceName || 'Kore';
-  const apiKey = options.apiKey;
+  const voiceStyle = options.voiceStyle;
   const onStart = options.onStart;
   const onAudioLevel = options.onAudioLevel;
   const engine = options.engine || speechEnginePreference;
 
-  const speechText = cleanTextForSpeech(text);
-  if (!speechText) {
+  const expressiveSpeechText = cleanTextForSpeech(text, true);
+  const plainSpeechText = cleanTextForSpeech(text, false);
+
+  if (!plainSpeechText) {
     onStart?.();
     return;
   }
@@ -299,9 +423,8 @@ export async function playAgentSpeech(
   return new Promise<void>(async (resolve) => {
     currentResolve = resolve;
 
-    // Fast-path: Instant browser voices (< 80ms delay, zero network waiting)
     if (engine === 'browser') {
-      fallbackBrowserSpeech(speechText, options, resolve, onAudioLevel, onStart);
+      fallbackBrowserSpeech(plainSpeechText, options, resolve, onAudioLevel, onStart);
       return;
     }
 
@@ -309,115 +432,63 @@ export async function playAgentSpeech(
     const triggerStartOnce = () => {
       if (!hasStartedSpeaking) {
         hasStartedSpeaking = true;
-        notifySpeechState(true, speechText);
-        if (onStart) {
-          try {
-            onStart();
-          } catch (e) {
-            console.warn('Error in onStart callback:', e);
-          }
-        }
+        notifySpeechState(true, plainSpeechText);
+        try {
+          onStart?.();
+        } catch {}
       }
     };
 
-    // Timeout safety fallback: if cloud TTS doesn't begin within 4.5s, fallback cleanly
     const cloudTimeout = setTimeout(() => {
       if (!hasStartedSpeaking && !abortController.signal.aborted) {
-        console.warn('Cloud TTS taking longer than 4.5s; switching to instant voice engine');
         abortController.abort();
-        fallbackBrowserSpeech(speechText, options, resolve, onAudioLevel, triggerStartOnce);
+        fallbackBrowserSpeech(plainSpeechText, options, resolve, onAudioLevel, triggerStartOnce);
       }
-    }, 4500);
+    }, 5200);
 
-    // Play audio chunks sequentially with seamless handoff
-    const playChunkAudio = (audioBlob: Blob): Promise<void> => {
-      return new Promise<void>((chunkResolve, chunkReject) => {
-        if (abortController.signal.aborted) {
-          chunkResolve();
-          return;
-        }
-
-        const audioUrl = URL.createObjectURL(audioBlob);
-        const audio = new Audio(audioUrl);
-        audio.playbackRate = 1.2;
-        // @ts-ignore
-        audio.preservesPitch = true;
-        currentAudio = audio;
-
-        let levelInterval: any = null;
-
-        audio.onplay = () => {
-          triggerStartOnce();
-          levelInterval = setInterval(() => {
-            if (onAudioLevel && currentAudio === audio) {
-              onAudioLevel(0.45 + Math.random() * 0.55);
-            }
-          }, 70);
-        };
-
-        audio.onended = () => {
-          if (levelInterval) clearInterval(levelInterval);
-          URL.revokeObjectURL(audioUrl);
-          if (currentAudio === audio) {
-            currentAudio = null;
-          }
-          chunkResolve();
-        };
-
-        audio.onerror = () => {
-          if (levelInterval) clearInterval(levelInterval);
-          URL.revokeObjectURL(audioUrl);
-          if (currentAudio === audio) {
-            currentAudio = null;
-          }
-          // Resolve cleanly rather than crash to avoid truncating remaining sentences
-          chunkResolve();
-        };
-
-        audio.play().catch((err) => {
-          if (levelInterval) clearInterval(levelInterval);
-          URL.revokeObjectURL(audioUrl);
-          chunkReject(err);
-        });
-      });
-    };
-
-    // Fast-path: For responses under 450 chars (under 50 words), synthesize the complete statement in one audio block to avoid any chunk fragmentation
-    if (speechText.length <= 450) {
+    if (expressiveSpeechText.length <= 420) {
       try {
-        const fullAudio = await fetchAudioBlob(speechText, voiceName, apiKey, abortController.signal);
+        const fullAudio = await fetchAudioBlob(
+          expressiveSpeechText,
+          voiceName,
+          voiceStyle,
+          abortController.signal
+        );
         clearTimeout(cloudTimeout);
         if (abortController.signal.aborted) return;
         if (fullAudio) {
-          await playChunkAudio(fullAudio.blob);
-          if (onAudioLevel) onAudioLevel(0);
+          await playBlobWithRealAnalyser(
+            fullAudio.blob,
+            abortController.signal,
+            triggerStartOnce,
+            onAudioLevel
+          );
+          onAudioLevel?.(0);
           currentResolve = null;
           notifySpeechState(false, '');
           resolve();
           return;
         }
-      } catch (err) {
+      } catch {
         clearTimeout(cloudTimeout);
         if (abortController.signal.aborted) return;
       }
-      // If single-pass cloud TTS fails, smoothly speak via browser speech synthesis
-      fallbackBrowserSpeech(speechText, options, resolve, onAudioLevel, triggerStartOnce);
+      fallbackBrowserSpeech(plainSpeechText, options, resolve, onAudioLevel, triggerStartOnce);
       return;
     }
 
-    const chunks = splitIntoSpokenChunks(speechText);
+    const chunks = splitIntoSpokenChunks(expressiveSpeechText);
 
     try {
-      // 1. Immediately request the first chunk for minimal time-to-first-audio (< 400ms)
-      const firstChunkPromise = fetchAudioBlob(chunks[0], voiceName, apiKey, abortController.signal);
-
-      // 2. Concurrently begin prefetching remaining chunks in background
-      const subsequentAudioPromises: Promise<{ blob: Blob; mimeType: string } | null>[] = [];
-      for (let i = 1; i < chunks.length; i++) {
-        subsequentAudioPromises.push(
-          fetchAudioBlob(chunks[i], voiceName, apiKey, abortController.signal)
-        );
-      }
+      const firstChunkPromise = fetchAudioBlob(
+        chunks[0],
+        voiceName,
+        voiceStyle,
+        abortController.signal
+      );
+      const subsequentPromises = chunks.slice(1).map((c) =>
+        fetchAudioBlob(c, voiceName, voiceStyle, abortController.signal)
+      );
 
       const firstResult = await firstChunkPromise;
       clearTimeout(cloudTimeout);
@@ -425,50 +496,50 @@ export async function playAgentSpeech(
       if (abortController.signal.aborted) return;
 
       if (!firstResult) {
-        // First chunk failed, fallback immediately to browser voice
-        fallbackBrowserSpeech(speechText, options, resolve, onAudioLevel, triggerStartOnce);
+        fallbackBrowserSpeech(plainSpeechText, options, resolve, onAudioLevel, triggerStartOnce);
         return;
       }
 
-      // Play the first chunk immediately
-      await playChunkAudio(firstResult.blob);
+      await playBlobWithRealAnalyser(
+        firstResult.blob,
+        abortController.signal,
+        triggerStartOnce,
+        onAudioLevel
+      );
 
-      // Play subsequent chunks as they resolve
-      for (let i = 0; i < subsequentAudioPromises.length; i++) {
+      for (let i = 0; i < subsequentPromises.length; i++) {
         if (abortController.signal.aborted) break;
-        const nextResult = await subsequentAudioPromises[i];
+        const nextResult = await subsequentPromises[i];
         if (nextResult) {
-          await playChunkAudio(nextResult.blob);
+          await playBlobWithRealAnalyser(
+            nextResult.blob,
+            abortController.signal,
+            triggerStartOnce,
+            onAudioLevel
+          );
         } else {
-          // If subsequent chunk failed in cloud TTS, speak remaining text via instant browser speech so answers are never truncated
-          const remainingText = chunks.slice(i + 1).join(' ');
-          if (remainingText.trim()) {
+          const remainingPlain = stripTtsAnnotationsForDisplay(chunks.slice(i + 1).join(' '));
+          if (remainingPlain.trim()) {
             await new Promise<void>((subResolve) => {
-              fallbackBrowserSpeech(remainingText, options, subResolve, onAudioLevel);
+              fallbackBrowserSpeech(remainingPlain, options, subResolve, onAudioLevel);
             });
           }
           break;
         }
       }
 
-      if (onAudioLevel) onAudioLevel(0);
+      onAudioLevel?.(0);
       currentResolve = null;
       notifySpeechState(false, '');
       resolve();
-      return;
-    } catch (err) {
+    } catch {
       clearTimeout(cloudTimeout);
       if (abortController.signal.aborted) return;
-      console.warn('Gemini chunked TTS encountered an issue, falling back to natural browser speech:', err);
-      fallbackBrowserSpeech(speechText, options, resolve, onAudioLevel, triggerStartOnce);
+      fallbackBrowserSpeech(plainSpeechText, options, resolve, onAudioLevel, triggerStartOnce);
     }
   });
 }
 
-/**
- * Fallback browser speech synthesis using the highest quality natural human voices
- * Guarantees distinct voices, pitches, and rates for each attendee.
- */
 function fallbackBrowserSpeech(
   text: string,
   options: PlayAgentSpeechOptions,
@@ -483,12 +554,10 @@ function fallbackBrowserSpeech(
     return;
   }
 
-  // Resume synthesis if browser paused it
   if (window.speechSynthesis.paused) {
     window.speechSynthesis.resume();
   }
 
-  // 1. Resolve distinct voice profile for this specific agent
   const profile = getDistinctVoiceProfile(
     options.agentId,
     options.agentName,
@@ -496,13 +565,11 @@ function fallbackBrowserSpeech(
     options.voiceName
   );
 
-  // 2. Query available browser voices
-  let voices = cachedVoices.length > 0 ? cachedVoices : window.speechSynthesis.getVoices();
+  const voices = cachedVoices.length > 0 ? cachedVoices : window.speechSynthesis.getVoices();
   if (voices.length > 0) {
     cachedVoices = voices;
   }
 
-  // 3. Match distinct browser voice with individual pitch and speed
   const matched = getAssignedVoiceForAgent(
     options.agentId || profile.agentId || options.voiceName || 'speaker',
     profile,
@@ -512,7 +579,6 @@ function fallbackBrowserSpeech(
   const utterance = new SpeechSynthesisUtterance(text);
   activeUtterances.add(utterance);
 
-  // Chrome keep-alive heartbeat: prevent Chrome from prematurely pausing speech after ~14s
   if (!speechHeartbeat) {
     speechHeartbeat = setInterval(() => {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking) {
@@ -526,7 +592,7 @@ function fallbackBrowserSpeech(
     utterance.voice = matched.voice;
   }
   utterance.pitch = options.pitch ?? matched.pitch;
-  utterance.rate = options.rate ?? matched.rate;
+  utterance.rate = options.rate ?? Math.min(1.12, matched.rate);
 
   let levelInterval: any = null;
 
@@ -540,22 +606,18 @@ function fallbackBrowserSpeech(
       clearInterval(levelInterval);
       levelInterval = null;
     }
-    if (onAudioLevel) onAudioLevel(0);
+    onAudioLevel?.(0);
     currentResolve = null;
     notifySpeechState(false, '');
   };
 
   utterance.onstart = () => {
     notifySpeechState(true, text);
-    if (onStart) {
-      try {
-        onStart();
-      } catch (e) {}
-    }
+    try {
+      onStart?.();
+    } catch {}
     levelInterval = setInterval(() => {
-      if (onAudioLevel) {
-        onAudioLevel(0.35 + Math.random() * 0.5);
-      }
+      onAudioLevel?.(0.3 + Math.random() * 0.45);
     }, 80);
   };
 
@@ -564,8 +626,7 @@ function fallbackBrowserSpeech(
     onComplete();
   };
 
-  utterance.onerror = (e) => {
-    console.warn('Speech synthesis utterance error:', e);
+  utterance.onerror = () => {
     cleanup();
     onComplete();
   };
@@ -574,37 +635,45 @@ function fallbackBrowserSpeech(
 }
 
 export function playHandRaiseChime(): void {
-  if (typeof window === 'undefined') return;
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
   try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
-    }
-    
-    // Crisp, polite meeting hand-raise two-tone chime (F5 -> A5)
     const playTone = (freq: number, startTime: number, duration: number) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, startTime);
-      
       gain.gain.setValueAtTime(0.0001, startTime);
-      gain.gain.exponentialRampToValueAtTime(0.15, startTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.09, startTime + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
-      
       osc.connect(gain);
       gain.connect(ctx.destination);
-      
       osc.start(startTime);
       osc.stop(startTime + duration);
     };
 
     const now = ctx.currentTime;
-    playTone(698.46, now, 0.18);
-    playTone(880.00, now + 0.12, 0.30);
-  } catch {
-    // Ignore audio context autoplay limitations
-  }
+    playTone(587.33, now, 0.14); // D5
+    playTone(880.0, now + 0.1, 0.24); // A5
+  } catch {}
+}
+
+export function playReactionPop(): void {
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.08);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.06, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.1);
+  } catch {}
 }
